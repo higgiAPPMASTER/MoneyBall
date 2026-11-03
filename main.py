@@ -4559,6 +4559,35 @@ _HTML = """
     body.is-tester .admin-only { display: revert !important; }
     body.is-tester .results-table th.admin-only,
     body.is-tester .results-table td.admin-only { display: table-cell !important; }
+    .mlb-menu{position:relative}
+    .mlb-nav-btn{background:#b45309;color:#fff;border:1px solid #f59e0b;border-radius:10px;padding:9px 16px;font-weight:800;font-size:.84rem;cursor:pointer;white-space:nowrap}
+    .mlb-nav-btn:hover{filter:brightness(1.12)}
+    .mlb-menu-list{display:none;position:absolute;right:0;top:calc(100% + 8px);z-index:120;min-width:250px;max-height:75vh;overflow-y:auto;background:#0b1220;border:1px solid #334155;border-radius:12px;padding:6px;box-shadow:0 18px 40px rgba(0,0,0,.55)}
+    .mlb-menu-list.open{display:block}
+    .mlb-menu-item{display:flex;align-items:center;gap:10px;width:100%;background:transparent;border:0;border-left:4px solid var(--c);border-radius:6px;color:#f1f5f9;font-size:.86rem;font-weight:800;text-align:left;padding:10px 12px;margin:2px 0;cursor:pointer}
+    .mlb-menu-item:hover,.mlb-menu-item:focus{background:#1e293b;outline:none}
+    body.is-admin .mlb-menu-item.admin-only,body.is-tester .mlb-menu-item.admin-only{display:flex !important}
+    .mlb-menu-head{color:#fbbf24;font-size:.66rem;font-weight:900;letter-spacing:.14em;text-transform:uppercase;padding:8px 12px 5px;margin-top:2px;border-bottom:1px solid #263244}
+    .mlb-menu-head.tools{color:#7dd3fc;margin-top:8px;padding-top:10px;border-top:1px solid #263244}
+    #mlbRecOv{display:none;position:fixed;top:80px;left:0;right:0;bottom:0;z-index:99;overflow-y:auto;background:rgba(2,6,23,.97);padding:12px 12px 40px;box-sizing:border-box}
+    #mlbRecOv.open{display:block}
+    #mlbRecPanel{max-width:1240px;margin:0 auto;position:relative}
+    .mlb-rec-bar{position:sticky;top:0;z-index:5;display:flex;justify-content:space-between;align-items:center;gap:10px;padding:4px 0 10px;background:rgba(2,6,23,.97)}
+    .mlb-rec-title{color:#f8fafc;font-weight:900;font-size:.95rem;letter-spacing:.02em}
+    .mlb-rec-close{background:#b91c1c;color:#fff;border:1px solid #ef4444;border-radius:9px;padding:8px 14px;font-size:.84rem;font-weight:900;cursor:pointer;box-shadow:0 4px 14px rgba(0,0,0,.45)}
+    .mlb-rec-close:hover,.mlb-rec-close:focus{background:#dc2626;outline:none}
+    .mlb-rec-note{border:1px dashed #334155;border-radius:10px;padding:14px;color:#94a3b8;font-size:.8rem;margin-bottom:12px}
+    #mlbRecSlot > *{max-width:none !important;margin:0 0 14px !important}
+    #dashboard main .mlb-menu-board{display:none !important}
+    #mlbRecSlot .mlb-menu-board:not(.hidden){display:block !important}
+    .mlb-flt-off{display:none !important}
+    .mlb-mkt-bar{background:#0e0e0e;border:1px solid #262626;border-radius:14px;padding:12px 14px}
+    .mlb-mkt-row{display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin:3px 0}
+    .mlb-mkt-lbl{color:#94a3b8;font-size:.62rem;font-weight:900;letter-spacing:.12em;text-transform:uppercase;min-width:58px}
+    .mlb-mkt-btn{background:#111827;color:#cbd5e1;border:1px solid #334155;border-radius:999px;padding:6px 12px;font-size:.74rem;font-weight:800;cursor:pointer}
+    .mlb-mkt-btn.active{background:linear-gradient(135deg,#f59e0b,#b45309);color:#fff;border-color:#f59e0b}
+    .mlb-mkt-btn.sd-over.active{background:#065f46;border-color:#34d399}
+    .mlb-mkt-btn.sd-under.active{background:#7f1d1d;border-color:#f87171}
     body.is-tester .admin-run-only { display: none !important; }
     .rank-badge { width: 32px; height: 32px; border-radius: 50%; display: inline-flex; align-items: center; justify-content: center; font-weight: 800; font-size: .85rem; }
     .rank-1 { background: var(--gold); color: #000; } .rank-2 { background: var(--silver); color: #000; }
@@ -4724,7 +4753,35 @@ _HTML = """
 <div id="dashboard" class="hidden min-h-screen flex flex-col" style="padding-top:80px">
   <nav class="app-nav">
     <span class="app-nav-logo">Money<span> Picks</span> Arena</span>
-    <div style="display:flex;gap:10px;align-items:center">
+    <div class="mlb-menu">
+      <button type="button" class="mlb-nav-btn" id="mlbNavMenuBtn" aria-haspopup="true" aria-expanded="false" onclick="_mlbNavToggle(event)">&#9776; Records &amp; Tools &#9662;</button>
+      <div class="mlb-menu-list" id="mlbNavMenu" role="menu">
+      <div class="mlb-menu-head" role="presentation">&#9918; Boards</div>
+      <button type="button" role="menuitem" class="mlb-menu-item" style="--c:#a78bfa" onclick="_mlbNavGo(function(){_mlbBoardOpen(&#39;mlbGpWrap&#39;);})">&#128302; Game Predictor</button>
+      <button type="button" role="menuitem" class="mlb-menu-item" style="--c:#fbbf24" onclick="_mlbNavGo(function(){_mlbBoardOpen(&#39;ninety-pct-card&#39;);})">&#128175; 80-100% Locks</button>
+      <button type="button" role="menuitem" class="mlb-menu-item" style="--c:#a78bfa" onclick="_mlbNavGo(function(){_mlbBoardOpen(&#39;hrr-special-card&#39;);})">&#11088; HRR Special</button>
+      <button type="button" role="menuitem" class="mlb-menu-item" style="--c:#fb923c" onclick="_mlbNavGo(function(){_mlbBoardOpen(&#39;hot-split-card&#39;);})">&#128293; Hot Hitters Split</button>
+      <button type="button" role="menuitem" class="mlb-menu-item" style="--c:#60a5fa" onclick="_mlbNavGo(function(){_mlbBoardOpen(&#39;cold-split-card&#39;);})">&#10052;&#65039; Cold Batters</button>
+      <button type="button" role="menuitem" class="mlb-menu-item" style="--c:#22d3ee" onclick="_mlbNavGo(function(){_mlbBoardOpen(&#39;triple-split-card&#39;);})">&#128305; Triple Split Club</button>
+      <button type="button" role="menuitem" class="mlb-menu-item" style="--c:#c084fc" onclick="_mlbNavGo(function(){_mlbBoardOpen(&#39;five-star-card&#39;);})">&#11088; 5 Star Split</button>
+      <button type="button" role="menuitem" class="mlb-menu-item" style="--c:#f472b6" onclick="_mlbNavGo(function(){_mlbBoardOpen(&#39;club-plays-card&#39;);})">&#127942; Club Plays</button>
+      <button type="button" role="menuitem" class="mlb-menu-item" style="--c:#f59e0b" onclick="_mlbNavGo(function(){_mlbBoardOpen(&#39;by-game-card&#39;);})">&#127967;&#65039; Picks by Game</button>
+      <button type="button" role="menuitem" class="mlb-menu-item" style="--c:#94a3b8" onclick="_mlbNavGo(function(){_mlbOvOpen(&#39;player-search-card&#39;);})">&#128269; Player Lookup</button>
+      <button type="button" role="menuitem" class="mlb-menu-item" style="--c:#fbbf24" onclick="_mlbNavGo(function(){_mlbOpenStrategy();})">&#9918; Prop Strategy Master Sheet</button>
+      <div class="mlb-menu-head" role="presentation">&#128202; Records</div>
+      <button type="button" role="menuitem" class="mlb-menu-item admin-only" style="--c:#7c3aed" onclick="_mlbNavGo(function(){if(_mlbOvOpen(&#39;track-card&#39;))openTrackRecord();})">&#127942; Track Record</button>
+      <button type="button" role="menuitem" class="mlb-menu-item admin-only" style="--c:#b45309" onclick="_mlbNavGo(function(){if(_mlbOvOpen(&#39;ovf-card&#39;))openOverflow();})">&#11088; Overflow Tracker</button>
+      <button type="button" role="menuitem" class="mlb-menu-item admin-only" style="--c:#be123c" onclick="_mlbNavGo(function(){if(_mlbOvOpen(&#39;hrtrk-card&#39;))openHRTracker();})">&#128163; HR Tracker</button>
+      <button type="button" role="menuitem" class="mlb-menu-item admin-only" style="--c:#065f46" onclick="_mlbNavGo(function(){if(_mlbOvOpen(&#39;gptrk-card&#39;))openGPTracker();})">&#128302; Game Predictor Record</button>
+      <button type="button" role="menuitem" class="mlb-menu-item admin-only" style="--c:#0e7490" onclick="_mlbNavGo(function(){if(_mlbOvOpen(&#39;dow-card&#39;))openDowReport();})">&#128197; Day-of-Week Report</button>
+      <button type="button" role="menuitem" class="mlb-menu-item" style="--c:#22d3ee" onclick="_mlbNavGo(function(){if(_mlbOvOpen(&#39;mlb-coach-track-card&#39;))openMlbCoachTrack();})">&#127919; Coach Edge Record</button>
+      <button type="button" role="menuitem" class="mlb-menu-item admin-only" style="--c:#4338ca" onclick="_mlbNavGo(function(){if(_mlbOvOpen(&#39;mybets-card&#39;))openMyBets(false);})">&#128176; My Bets</button>
+      <div class="mlb-menu-head tools" role="presentation">&#128295; Tools</div>
+      <button type="button" role="menuitem" class="mlb-menu-item admin-only" style="--c:#f59e0b" onclick="_mlbNavGo(function(){_mlbOvOpen(&#39;parlayCard&#39;);})">&#127920; Auto Parlay Builder</button>
+      <button type="button" role="menuitem" class="mlb-menu-item" style="--c:#a855f7" onclick="_mlbNavGo(function(){_mlbOvClose();showMlbPerfectParlayBuilder();var c=document.getElementById(&#39;mlbCoachCard&#39;);if(c)c.scrollIntoView({behavior:&#39;smooth&#39;,block:&#39;start&#39;});})">&#129513; Perfect Parlay</button>
+      </div>
+    </div>
+    <div style="display:none" aria-hidden="true">
       <button class="admin-only" id="track-btn" onclick="openTrackRecord()" title="All-time + daily Win/Loss record across every graded day, by category" style="background:#7c3aed;color:#fff;border:none;border-radius:10px;padding:9px 18px;min-width:140px;text-align:center;font-weight:800;font-size:.82rem;cursor:pointer;white-space:nowrap">🏆 Track Record</button>
       <button class="admin-only" id="mybets-btn" onclick="openMyBets()" title="Your personal logged bets — click Get Results to grade against box scores" style="background:#4338ca;color:#fff;border:none;border-radius:10px;padding:9px 18px;min-width:140px;text-align:center;font-weight:800;font-size:.82rem;cursor:pointer;white-space:nowrap">💰 My Bets</button>
       <button class="admin-only" id="ovf-btn" onclick="openOverflow()" title="Every pick beyond each category's top 10 — graded and banked in its own permanent record" style="background:#b45309;color:#fff;border:none;border-radius:10px;padding:9px 18px;min-width:140px;text-align:center;font-weight:800;font-size:.82rem;cursor:pointer;white-space:nowrap">⭐ Overflow</button>
@@ -4738,7 +4795,7 @@ _HTML = """
       <h1 style="font-family:'Playfair Display',serif;font-size:2.6rem;font-weight:900;color:#fff;margin-bottom:6px">MLB <span style="color:#f59e0b">MoneyBall</span></h1>
       <p style="font-size:.85rem;color:#6b7280;letter-spacing:.15em;text-transform:uppercase">MLB Daily Picks</p>
     </div>
-    <div id="betting-context-card" class="card" style="max-width:960px;margin:0 auto 18px;padding:0;overflow:hidden">
+    <div id="betting-context-card" class="card mlb-menu-board" style="max-width:960px;margin:0 auto 18px;padding:0;overflow:hidden">
       <div onclick="_bcToggle()" style="display:flex;justify-content:space-between;align-items:center;padding:12px 16px;cursor:pointer;user-select:none;background:linear-gradient(135deg,rgba(245,158,11,.06),transparent)">
         <div>
           <span style="font-weight:800;color:#fbbf24;font-size:.85rem">&#9918; MLB Prop Strategy &#8212; Day &amp; Trend Master Sheet</span>
@@ -4984,6 +5041,121 @@ _HTML = """
         <span class="spinner"></span> Analyzing player histories…
       </div>
     </div>
+    <!-- SECTION: COACH EDGE -->
+    <div class="card p-6 mlb-coach" id="mlbCoachCard" style="max-width:960px;margin:0 auto 16px;padding:20px 22px">
+      <div style="display:flex;justify-content:space-between;gap:12px;flex-wrap:wrap">
+        <div>
+          <div style="color:#f59e0b;font-size:.66rem;font-weight:900;letter-spacing:.12em;text-transform:uppercase">Grounded MLB analysis</div>
+          <h2 style="font-family:'Playfair Display',serif;color:#fff;font-size:1.35rem;margin-top:4px">The Edge Coach · MLB Props Analyst</h2>
+          <div style="color:#94a3b8;font-size:.76rem;margin-top:5px">Find safer sportsbook sides or scan the loaded MLB board for positive Coach Edge.</div>
+        </div>
+        <div>
+          <div style="color:#86efac;border:1px solid rgba(74,222,128,.35);border-radius:999px;padding:5px 9px;height:max-content;font-size:.62rem;font-weight:900;margin-top:6px;white-space:nowrap;text-align:center">NO INVENTED PLAYS</div>
+          <button onclick="openMlbCoachTrack()" style="width:100%;margin-top:8px;background:linear-gradient(135deg,#0891b2,#0e7490);color:#fff;border:0;border-radius:6px;padding:7px 10px;font-size:.68rem;font-weight:900;cursor:pointer;white-space:nowrap;transition:all .2s ease" onmouseover="this.style.filter='brightness(1.1)'" onmouseout="this.style.filter='none'">Coach Track Record</button>
+          <button onclick="showMlbPerfectParlayBuilder()" style="width:100%;margin-top:8px;background:linear-gradient(135deg,#b45309,#7c3aed);color:#fff;border:1px solid rgba(251,191,36,.5);border-radius:6px;padding:8px 10px;font-size:.7rem;font-weight:950;cursor:pointer;white-space:nowrap;box-shadow:0 4px 14px rgba(124,58,237,.22)">&#10024; Perfect Parlay</button>
+        </div>
+      </div>
+
+      <div class="mlb-coach-controls-container">
+        <div class="mlb-coach-controls-row">
+          <div class="mlb-coach-control-group">
+            <div class="mlb-coach-control-label" style="color:#fbbf24">Top 10 vs Team</div>
+            <div class="mlb-coach-control-content">
+              <select id="mlbCoachHistoryCategory" class="mlb-coach-history-select" aria-label="MLB prop category">
+                <option value="Hits">Hitter Hits</option>
+                <option value="Total Bases">Total Bases</option>
+                <option value="Home Runs">Home Runs</option>
+                <option value="RBIs">RBIs</option>
+                <option value="H+R+RBI">H+R+RBI</option>
+                <option value="Runs">Runs</option>
+                <option value="Batter Walks">Batter Walks</option>
+                <option value="Batter Strikeouts">Batter Strikeouts</option>
+                <option value="Pitcher Strikeouts">Pitcher Strikeouts</option>
+                <option value="Hits Allowed">Pitcher Hits Allowed</option>
+                <option value="Pitching Outs">Pitching Outs</option>
+                <option value="Earned Runs">Pitcher Earned Runs</option>
+                <option value="Walks Allowed">Pitcher Walks Allowed</option>
+              </select>
+              <select id="mlbCoachHistorySide" class="mlb-coach-history-select" style="min-width:90px" aria-label="Over or Under">
+                <option value="OVER">OVER</option>
+                <option value="UNDER">UNDER</option>
+              </select>
+              <button class="mlb-coach-history-run" onclick="runMlbCoachHistoryTop10()">SHOW TOP 10</button>
+            </div>
+          </div>
+          <div class="mlb-coach-control-group" style="margin-left:auto">
+            <div class="mlb-coach-control-label">Game Filter</div>
+            <div class="mlb-coach-control-content mlb-coach-games">
+              <button id="mlbCoachGamesBtn" class="mlb-coach-games-btn" onclick="_toggleMlbCoachGames(event)">All games &#9662;</button>
+              <div id="mlbCoachGamesMenu" class="mlb-coach-games-menu" onclick="event.stopPropagation()">
+                <div class="mlb-coach-games-actions">
+                  <button class="mlb-coach-games-action" onclick="_mlbCoachSelectAllGames()">All games</button>
+                  <button class="mlb-coach-games-action" onclick="_mlbCoachClearGames()">Clear</button>
+                </div>
+                <div id="mlbCoachGamesList"><div style="padding:8px;color:#64748b;font-size:.68rem">Load an MLB board to choose games.</div></div>
+              </div>
+            </div>
+          </div>
+        </div>
+        <div style="font-size:.6rem;color:#64748b">Ranks current plays by historical success against today's opponent; Day/Night BA is shown for hitters</div>
+      </div>
+
+      <div class="mlb-coach-category-section">
+        <div class="mlb-coach-category-title hitters">
+          <span>Hitters</span>
+          <div class="mlb-coach-title-side" aria-label="Hitter side filter">
+            <button id="mlbCoachSideOver" class="mlb-coach-side over" onclick="_setMlbCoachSide('OVER')">OVER</button>
+            <button id="mlbCoachSideUnder" class="mlb-coach-side under" onclick="_setMlbCoachSide('UNDER')">UNDER</button>
+          </div>
+        </div>
+        <div class="mlb-coach-presets">
+          <button class="mlb-coach-preset preset-green" onclick="askMlbCoachPreset('Give me all 100% app probability hitter plays today')">100% App Plays</button>
+          <button class="mlb-coach-preset" onclick="askMlbCoachPreset('What are the safest hitter bets?')">Safest bets</button>
+          <button class="mlb-coach-preset" onclick="askMlbCoachPreset('What are the best Hitter Coach Edge plays?')">Coach Edge</button>
+          <button class="mlb-coach-preset preset-amber" onclick="askMlbCoachPreset('What are the Best Alt-Line Hitter H+R+RBI 1+ Edge Plays? — Top 10')">Best Alt-Line HRR 1+ · Top 10</button>
+          <button class="mlb-coach-preset preset-purple" onclick="askMlbCoachPreset('What are the Best Alt-Line Hitter H+R+RBI 1+ Plays by App Probability? No Edge Required — Top 10')">Alt-Line HRR 1+ · App Probability</button>
+          <button class="mlb-coach-preset preset-orange" onclick="askMlbCoachPreset('Show the top 20 hitters batting .300 or better with at least 10 at-bats in today\\'s series position')">1+ HRR · .300+ Series BA · 10+ AB</button>
+          <button class="mlb-coach-preset" onclick="askMlbCoachPreset('What are the best plays to record a hit?')">To record a hit</button>
+          <button class="mlb-coach-preset" onclick="askMlbCoachPreset('What are the best Total Bases plays?')">Total Bases</button>
+          <button class="mlb-coach-preset" onclick="askMlbCoachPreset('What are the best Hitter Walks plays?')">Best Hitter Walks</button>
+          <button class="mlb-coach-preset" onclick="askMlbCoachPreset('What are the best hitter production props?')">Production</button>
+          <button class="mlb-coach-preset" onclick="askMlbCoachPreset('What are the best Batter Strikeout plays?')">Batter Strikeouts</button>
+          <button class="mlb-coach-preset" onclick="askMlbCoachPreset('What are the best hitter unders?')">Hitter unders</button>
+          <button class="mlb-coach-preset" onclick="askMlbCoachPreset('What are the Top 3 hitter plays today?')">Top 3 hitter plays today</button>
+          <button class="mlb-coach-preset preset-green" onclick="showMlbVsPitcherBaCoach('best')">Best 10 BA vs Today&#39;s Pitcher</button>
+          <button class="mlb-coach-preset preset-blue" onclick="showMlbVsPitcherBaCoach('worst')">Worst 10 BA vs Today&#39;s Pitcher</button>
+          
+          <button class="mlb-coach-preset preset-orange" onclick="showMlbHotColdCoach('hot')">&#128293; Hot Batters · Top 10 to Record a Hit</button>
+          <button class="mlb-coach-preset preset-blue" onclick="showMlbHotColdCoach('cold')">&#10052;&#65039; Cold Batters · Top 10 Under 1.5 TB</button>
+        </div>
+      </div>
+
+      <div class="mlb-coach-category-section">
+        <div class="mlb-coach-category-title pitchers">Pitchers</div>
+        <div class="mlb-coach-presets">
+          <button class="mlb-coach-preset preset-green" onclick="askMlbCoachPreset('Give me all 100% app probability pitcher plays today')">100% App Plays</button>
+          <button class="mlb-coach-preset" onclick="askMlbCoachPreset('What are the safest pitcher bets?')">Safest bets</button>
+          <button class="mlb-coach-preset" onclick="askMlbCoachPreset('What are the best Pitcher Coach Edge plays?')">Coach Edge</button>
+          <button class="mlb-coach-preset preset-blue" onclick="askMlbCoachPreset('What are the Best Alt-Line Pitcher Edge Plays? — Top 10')">Best Alt-Line Edge Plays · Top 10</button>
+          <button class="mlb-coach-preset" onclick="askMlbCoachPreset('What are the best Pitcher Strikeout plays?')">Pitcher Strikeouts</button>
+          <button class="mlb-coach-preset" onclick="askMlbCoachPreset('What are the best Hits Allowed plays?')">Hits Allowed</button>
+          <button class="mlb-coach-preset" onclick="askMlbCoachPreset('What are the best Pitching Outs plays?')">Pitching Outs</button>
+          <button class="mlb-coach-preset" onclick="askMlbCoachPreset('What are the best Earned Runs plays?')">Earned Runs</button>
+          <button class="mlb-coach-preset" onclick="askMlbCoachPreset('What are the best Walks Allowed plays?')">Walks Allowed</button>
+          <button class="mlb-coach-preset" onclick="askMlbCoachPreset('What are the best pitcher unders?')">Pitcher unders</button>
+          <button class="mlb-coach-preset" onclick="askMlbCoachPreset('What are the Top 3 pitcher plays today?')">Top 3 pitcher plays today</button>
+        </div>
+      </div>
+
+      <div class="mlb-coach-chat-box">
+        <div class="mlb-coach-row">
+          <input id="mlbCoachInput" class="mlb-coach-input" placeholder="Type a question..." onkeydown="if(event.key==='Enter')askMlbCoach()"/>
+          <button class="mlb-coach-send" onclick="askMlbCoach()">Analyze</button>
+        </div>
+        <div class="mlb-coach-disclaimer">Requires a loaded MLB board. To Record a Hit ranks generated hit candidates by app probability and shows odds only when available; other Coach categories use genuine sportsbook prices. Coach Edge equals app probability minus sportsbook-implied probability.</div>
+      </div>
+      <div id="mlbCoachAnswer" class="mlb-coach-answer"></div>
+    </div>
     <div id="progress-card" class="card p-6 hidden admin-only">
       <div class="flex justify-between items-center mb-3">
         <div class="section-hdr mb-0">Live Progress</div>
@@ -5002,7 +5174,7 @@ _HTML = """
           &#11015; Download CSV
         </button>
       </div>
-      <div class="card p-6 admin-only" id="parlayCard">
+      <div class="card p-6 admin-only mlb-menu-board" id="parlayCard">
         <div class="section-hdr" style="color:#f59e0b">🎰 Auto Parlay Builder <span style="font-size:.7rem;color:#777;font-weight:400">admin only</span></div>
         <p class="text-xs text-slate-400 mb-3" style="margin-top:-4px">Pulls from any play today — hits, Under 1.5's, Pitcher K's — best available odds priced in.</p>
         <div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap">
@@ -5115,7 +5287,7 @@ _HTML = """
         </div>
         <div id="parlayResult" style="margin-top:16px"></div>
       </div>
-      <div class="card p-6" id="player-search-card">
+      <div class="card p-6 mlb-menu-board" id="player-search-card">
         <div class="section-hdr">🔍 Player Lookup</div>
         <p class="text-xs text-slate-400 mb-3">Type a hitter or pitcher's name — see where they rank and why.</p>
         <input id="player-search-input" type="text" placeholder="e.g. Aaron Judge, Gerrit Cole..."
@@ -5123,6 +5295,7 @@ _HTML = """
                oninput="runPlayerSearch(this.value)">
         <div id="player-search-result" class="mt-3"></div>
       </div>
+      <div id="mlbGpWrap" class="mlb-menu-board">
       <!-- SECTION: GAME PREDICTOR -->
       <div class="card p-6 hidden" id="game-pred-card" style="border-color:rgba(167,139,250,.35)">
         <div class="section-hdr" style="color:#a78bfa;font-size:1.05rem;margin-top:0">&#128302; Game Predictor &#8212; Today&#39;s Winners</div>
@@ -5137,122 +5310,8 @@ _HTML = """
         </div>
         <div id="gp-record-body"><div style="color:#475569;font-size:.8rem">Loading&#8230;</div></div>
       </div>
-      <!-- SECTION: COACH EDGE -->
-      <div class="card p-6 mlb-coach" id="mlbCoachCard" style="max-width:960px;margin:0 auto 16px;padding:20px 22px">
-        <div style="display:flex;justify-content:space-between;gap:12px;flex-wrap:wrap">
-          <div>
-            <div style="color:#f59e0b;font-size:.66rem;font-weight:900;letter-spacing:.12em;text-transform:uppercase">Grounded MLB analysis</div>
-            <h2 style="font-family:'Playfair Display',serif;color:#fff;font-size:1.35rem;margin-top:4px">The Edge Coach · MLB Props Analyst</h2>
-            <div style="color:#94a3b8;font-size:.76rem;margin-top:5px">Find safer sportsbook sides or scan the loaded MLB board for positive Coach Edge.</div>
-          </div>
-          <div>
-            <div style="color:#86efac;border:1px solid rgba(74,222,128,.35);border-radius:999px;padding:5px 9px;height:max-content;font-size:.62rem;font-weight:900;margin-top:6px;white-space:nowrap;text-align:center">NO INVENTED PLAYS</div>
-            <button onclick="openMlbCoachTrack()" style="width:100%;margin-top:8px;background:linear-gradient(135deg,#0891b2,#0e7490);color:#fff;border:0;border-radius:6px;padding:7px 10px;font-size:.68rem;font-weight:900;cursor:pointer;white-space:nowrap;transition:all .2s ease" onmouseover="this.style.filter='brightness(1.1)'" onmouseout="this.style.filter='none'">Coach Track Record</button>
-            <button onclick="showMlbPerfectParlayBuilder()" style="width:100%;margin-top:8px;background:linear-gradient(135deg,#b45309,#7c3aed);color:#fff;border:1px solid rgba(251,191,36,.5);border-radius:6px;padding:8px 10px;font-size:.7rem;font-weight:950;cursor:pointer;white-space:nowrap;box-shadow:0 4px 14px rgba(124,58,237,.22)">&#10024; Perfect Parlay</button>
-          </div>
-        </div>
-
-        <div class="mlb-coach-controls-container">
-          <div class="mlb-coach-controls-row">
-            <div class="mlb-coach-control-group">
-              <div class="mlb-coach-control-label" style="color:#fbbf24">Top 10 vs Team</div>
-              <div class="mlb-coach-control-content">
-                <select id="mlbCoachHistoryCategory" class="mlb-coach-history-select" aria-label="MLB prop category">
-                  <option value="Hits">Hitter Hits</option>
-                  <option value="Total Bases">Total Bases</option>
-                  <option value="Home Runs">Home Runs</option>
-                  <option value="RBIs">RBIs</option>
-                  <option value="H+R+RBI">H+R+RBI</option>
-                  <option value="Runs">Runs</option>
-                  <option value="Batter Walks">Batter Walks</option>
-                  <option value="Batter Strikeouts">Batter Strikeouts</option>
-                  <option value="Pitcher Strikeouts">Pitcher Strikeouts</option>
-                  <option value="Hits Allowed">Pitcher Hits Allowed</option>
-                  <option value="Pitching Outs">Pitching Outs</option>
-                  <option value="Earned Runs">Pitcher Earned Runs</option>
-                  <option value="Walks Allowed">Pitcher Walks Allowed</option>
-                </select>
-                <select id="mlbCoachHistorySide" class="mlb-coach-history-select" style="min-width:90px" aria-label="Over or Under">
-                  <option value="OVER">OVER</option>
-                  <option value="UNDER">UNDER</option>
-                </select>
-                <button class="mlb-coach-history-run" onclick="runMlbCoachHistoryTop10()">SHOW TOP 10</button>
-              </div>
-            </div>
-            <div class="mlb-coach-control-group" style="margin-left:auto">
-              <div class="mlb-coach-control-label">Game Filter</div>
-              <div class="mlb-coach-control-content mlb-coach-games">
-                <button id="mlbCoachGamesBtn" class="mlb-coach-games-btn" onclick="_toggleMlbCoachGames(event)">All games &#9662;</button>
-                <div id="mlbCoachGamesMenu" class="mlb-coach-games-menu" onclick="event.stopPropagation()">
-                  <div class="mlb-coach-games-actions">
-                    <button class="mlb-coach-games-action" onclick="_mlbCoachSelectAllGames()">All games</button>
-                    <button class="mlb-coach-games-action" onclick="_mlbCoachClearGames()">Clear</button>
-                  </div>
-                  <div id="mlbCoachGamesList"><div style="padding:8px;color:#64748b;font-size:.68rem">Load an MLB board to choose games.</div></div>
-                </div>
-              </div>
-            </div>
-          </div>
-          <div style="font-size:.6rem;color:#64748b">Ranks current plays by historical success against today's opponent; Day/Night BA is shown for hitters</div>
-        </div>
-
-        <div class="mlb-coach-category-section">
-          <div class="mlb-coach-category-title hitters">
-            <span>Hitters</span>
-            <div class="mlb-coach-title-side" aria-label="Hitter side filter">
-              <button id="mlbCoachSideOver" class="mlb-coach-side over" onclick="_setMlbCoachSide('OVER')">OVER</button>
-              <button id="mlbCoachSideUnder" class="mlb-coach-side under" onclick="_setMlbCoachSide('UNDER')">UNDER</button>
-            </div>
-          </div>
-          <div class="mlb-coach-presets">
-            <button class="mlb-coach-preset preset-green" onclick="askMlbCoachPreset('Give me all 100% app probability hitter plays today')">100% App Plays</button>
-            <button class="mlb-coach-preset" onclick="askMlbCoachPreset('What are the safest hitter bets?')">Safest bets</button>
-            <button class="mlb-coach-preset" onclick="askMlbCoachPreset('What are the best Hitter Coach Edge plays?')">Coach Edge</button>
-            <button class="mlb-coach-preset preset-amber" onclick="askMlbCoachPreset('What are the Best Alt-Line Hitter H+R+RBI 1+ Edge Plays? — Top 10')">Best Alt-Line HRR 1+ · Top 10</button>
-            <button class="mlb-coach-preset preset-purple" onclick="askMlbCoachPreset('What are the Best Alt-Line Hitter H+R+RBI 1+ Plays by App Probability? No Edge Required — Top 10')">Alt-Line HRR 1+ · App Probability</button>
-            <button class="mlb-coach-preset preset-orange" onclick="askMlbCoachPreset('Show the top 20 hitters batting .300 or better with at least 10 at-bats in today\\'s series position')">1+ HRR · .300+ Series BA · 10+ AB</button>
-            <button class="mlb-coach-preset" onclick="askMlbCoachPreset('What are the best plays to record a hit?')">To record a hit</button>
-            <button class="mlb-coach-preset" onclick="askMlbCoachPreset('What are the best Total Bases plays?')">Total Bases</button>
-            <button class="mlb-coach-preset" onclick="askMlbCoachPreset('What are the best Hitter Walks plays?')">Best Hitter Walks</button>
-            <button class="mlb-coach-preset" onclick="askMlbCoachPreset('What are the best hitter production props?')">Production</button>
-            <button class="mlb-coach-preset" onclick="askMlbCoachPreset('What are the best Batter Strikeout plays?')">Batter Strikeouts</button>
-            <button class="mlb-coach-preset" onclick="askMlbCoachPreset('What are the best hitter unders?')">Hitter unders</button>
-            <button class="mlb-coach-preset" onclick="askMlbCoachPreset('What are the Top 3 hitter plays today?')">Top 3 hitter plays today</button>
-            <button class="mlb-coach-preset preset-green" onclick="showMlbVsPitcherBaCoach('best')">Best 10 BA vs Today&#39;s Pitcher</button>
-            <button class="mlb-coach-preset preset-blue" onclick="showMlbVsPitcherBaCoach('worst')">Worst 10 BA vs Today&#39;s Pitcher</button>
-            
-            <button class="mlb-coach-preset preset-orange" onclick="showMlbHotColdCoach('hot')">&#128293; Hot Batters · Top 10 to Record a Hit</button>
-            <button class="mlb-coach-preset preset-blue" onclick="showMlbHotColdCoach('cold')">&#10052;&#65039; Cold Batters · Top 10 Under 1.5 TB</button>
-          </div>
-        </div>
-
-        <div class="mlb-coach-category-section">
-          <div class="mlb-coach-category-title pitchers">Pitchers</div>
-          <div class="mlb-coach-presets">
-            <button class="mlb-coach-preset preset-green" onclick="askMlbCoachPreset('Give me all 100% app probability pitcher plays today')">100% App Plays</button>
-            <button class="mlb-coach-preset" onclick="askMlbCoachPreset('What are the safest pitcher bets?')">Safest bets</button>
-            <button class="mlb-coach-preset" onclick="askMlbCoachPreset('What are the best Pitcher Coach Edge plays?')">Coach Edge</button>
-            <button class="mlb-coach-preset preset-blue" onclick="askMlbCoachPreset('What are the Best Alt-Line Pitcher Edge Plays? — Top 10')">Best Alt-Line Edge Plays · Top 10</button>
-            <button class="mlb-coach-preset" onclick="askMlbCoachPreset('What are the best Pitcher Strikeout plays?')">Pitcher Strikeouts</button>
-            <button class="mlb-coach-preset" onclick="askMlbCoachPreset('What are the best Hits Allowed plays?')">Hits Allowed</button>
-            <button class="mlb-coach-preset" onclick="askMlbCoachPreset('What are the best Pitching Outs plays?')">Pitching Outs</button>
-            <button class="mlb-coach-preset" onclick="askMlbCoachPreset('What are the best Earned Runs plays?')">Earned Runs</button>
-            <button class="mlb-coach-preset" onclick="askMlbCoachPreset('What are the best Walks Allowed plays?')">Walks Allowed</button>
-            <button class="mlb-coach-preset" onclick="askMlbCoachPreset('What are the best pitcher unders?')">Pitcher unders</button>
-            <button class="mlb-coach-preset" onclick="askMlbCoachPreset('What are the Top 3 pitcher plays today?')">Top 3 pitcher plays today</button>
-          </div>
-        </div>
-
-        <div class="mlb-coach-chat-box">
-          <div class="mlb-coach-row">
-            <input id="mlbCoachInput" class="mlb-coach-input" placeholder="Type a question..." onkeydown="if(event.key==='Enter')askMlbCoach()"/>
-            <button class="mlb-coach-send" onclick="askMlbCoach()">Analyze</button>
-          </div>
-          <div class="mlb-coach-disclaimer">Requires a loaded MLB board. To Record a Hit ranks generated hit candidates by app probability and shows odds only when available; other Coach categories use genuine sportsbook prices. Coach Edge equals app probability minus sportsbook-implied probability.</div>
-        </div>
-        <div id="mlbCoachAnswer" class="mlb-coach-answer"></div>
       </div>
-      <div class="card p-6 hidden" id="mlb-coach-track-card" style="max-width:1100px;margin:0 auto 16px;border-color:rgba(34,211,238,.35)">
+      <div class="card p-6 hidden mlb-menu-board" id="mlb-coach-track-card" style="max-width:1100px;margin:0 auto 16px;border-color:rgba(34,211,238,.35)">
         <div style="display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;margin-bottom:14px">
           <div>
             <div style="color:#22d3ee;font-size:.65rem;font-weight:900;letter-spacing:.1em;text-transform:uppercase">Automatic pre-game snapshots</div>
@@ -5271,195 +5330,199 @@ _HTML = """
         <div id="mlbCoachTrackBody"><p style="color:#94a3b8">Open the record to load automatic Coach snapshots.</p></div>
       </div>
 
+      <div id="mlbMktBar" class="mlb-mkt-bar">
+        <div class="mlb-mkt-row"><span class="mlb-mkt-lbl">Market</span><button type="button" class="mlb-mkt-btn active" data-mk="all" onclick="_mlbMktSet(&#39;all&#39;)">All</button><button type="button" class="mlb-mkt-btn" data-mk="hit" onclick="_mlbMktSet(&#39;hit&#39;)">&#9918; All Hitters</button><button type="button" class="mlb-mkt-btn" data-mk="pit" onclick="_mlbMktSet(&#39;pit&#39;)">&#9918; All Pitchers</button><button type="button" class="mlb-mkt-btn" data-mk="hits" onclick="_mlbMktSet(&#39;hits&#39;)">&#127919; Hits</button><button type="button" class="mlb-mkt-btn" data-mk="tb" onclick="_mlbMktSet(&#39;tb&#39;)">&#128200; Total Bases</button><button type="button" class="mlb-mkt-btn" data-mk="hrr" onclick="_mlbMktSet(&#39;hrr&#39;)">&#128293; H+R+RBI</button><button type="button" class="mlb-mkt-btn" data-mk="rbi" onclick="_mlbMktSet(&#39;rbi&#39;)">&#128165; RBI</button><button type="button" class="mlb-mkt-btn" data-mk="hr" onclick="_mlbMktSet(&#39;hr&#39;)">&#128163; HR</button><button type="button" class="mlb-mkt-btn" data-mk="runs" onclick="_mlbMktSet(&#39;runs&#39;)">&#127939; Runs</button><button type="button" class="mlb-mkt-btn" data-mk="bwalk" onclick="_mlbMktSet(&#39;bwalk&#39;)">&#128694; Walks</button><button type="button" class="mlb-mkt-btn" data-mk="bk" onclick="_mlbMktSet(&#39;bk&#39;)">&#127744; Batter Ks</button><button type="button" class="mlb-mkt-btn" data-mk="ptop" onclick="_mlbMktSet(&#39;ptop&#39;)">&#127919; Top Pitching</button><button type="button" class="mlb-mkt-btn" data-mk="pall" onclick="_mlbMktSet(&#39;pall&#39;)">&#9918; All Pitcher Cards</button><button type="button" class="mlb-mkt-btn" data-mk="pk" onclick="_mlbMktSet(&#39;pk&#39;)">&#9889; Pitcher Ks</button><button type="button" class="mlb-mkt-btn" data-mk="pha" onclick="_mlbMktSet(&#39;pha&#39;)">&#127919; Hits Allowed</button><button type="button" class="mlb-mkt-btn" data-mk="pouts" onclick="_mlbMktSet(&#39;pouts&#39;)">&#128290; Outs</button><button type="button" class="mlb-mkt-btn" data-mk="per" onclick="_mlbMktSet(&#39;per&#39;)">&#128293; Earned Runs</button><button type="button" class="mlb-mkt-btn" data-mk="pbb" onclick="_mlbMktSet(&#39;pbb&#39;)">&#128694; Walks Allowed</button></div>
+        <div class="mlb-mkt-row"><span class="mlb-mkt-lbl">Side</span><button type="button" class="mlb-mkt-btn active" data-sd="ALL" onclick="_mlbSideSet(&#39;ALL&#39;)">Both</button><button type="button" class="mlb-mkt-btn sd-over" data-sd="OVER" onclick="_mlbSideSet(&#39;OVER&#39;)">&#11014; Over</button><button type="button" class="mlb-mkt-btn sd-under" data-sd="UNDER" onclick="_mlbSideSet(&#39;UNDER&#39;)">&#11015; Under</button></div>
+      </div>
       <!-- SECTION 1: HITTERS -->
-        <div class="section-hdr" style="color:#facc15;font-size:1.05rem;margin-top:8px">⚾ HITTERS</div>
-        <div class="card p-6" id="top-picks-card">
+        <div class="section-hdr" data-hdr="hit" style="color:#facc15;font-size:1.05rem;margin-top:8px">⚾ HITTERS</div>
+        <div class="card p-6" id="top-picks-card" data-grp="hit" data-mkt="hits" data-side="OVER">
           <div class="section-hdr">🏆 Top 10 Plays to Record a Hit</div>
           <div id="picks-body" class="mlb-picks-grid"></div>
           <div id="also-ran-wrap"></div>
         </div>
-        <div class="card p-6 hidden" id="under-picks-card" style="border-color:rgba(255,107,107,.25)">
+        <div class="card p-6 hidden" id="under-picks-card" data-grp="hit" data-mkt="hits" data-side="UNDER" style="border-color:rgba(255,107,107,.25)">
           <div class="section-hdr" style="color:#ff8a65">⬇️ Top 10 U1.5 Hits</div>
           <div id="under-picks-body" class="mlb-picks-grid"></div>
           <div id="under-more-wrap"></div>
         </div>
-        <div class="card p-6 hidden" id="tb-over-picks-card" style="border-color:rgba(74,222,128,.25)">
+        <div class="card p-6 hidden" id="tb-over-picks-card" data-grp="hit" data-mkt="tb" data-side="OVER" style="border-color:rgba(74,222,128,.25)">
           <div class="section-hdr" style="color:#4ade80">📈 Top 10 Over 1.5 Total Bases</div>
           <div id="tb-over-picks-body" class="mlb-picks-grid"></div>
           <div id="tb-over-more-wrap"></div>
         </div>
-        <div class="card p-6 hidden" id="tb-picks-card" style="border-color:rgba(167,139,250,.25)">
+        <div class="card p-6 hidden" id="tb-picks-card" data-grp="hit" data-mkt="tb" data-side="UNDER" style="border-color:rgba(167,139,250,.25)">
           <div class="section-hdr" style="color:#a78bfa">⬇️ Top 10 Under 1.5 Total Bases</div>
           <div id="tb-picks-body" class="mlb-picks-grid"></div>
           <div id="tb-more-wrap"></div>
         </div>
-        <div class="card p-6 hidden" id="hrr-special-card" style="border-color:rgba(167,139,250,.4)">
+        <div class="card p-6 hidden mlb-menu-board" id="hrr-special-card" style="border-color:rgba(167,139,250,.4)">
           <div class="section-hdr" style="color:#a78bfa">⭐ HRR Special — Parlay Confluence</div>
           <div style="font-size:.72rem;color:#94a3b8;margin:-4px 0 8px;line-height:1.6">All 4 must clear: BA &ge; .275 vs pitcher &middot; 65%+ vs team (H/A) &middot; 65%+ last-10 H/A &middot; BA &ge; .275 in today&#39;s day/night split</div>
           <div id="hrr-special-body" class="mlb-picks-grid"></div>
           <div id="hrr-special-more"></div>
         </div>
-        <div class="card p-6 hidden" id="hot-split-card" style="border-color:rgba(251,146,60,.4)">
+        <div class="card p-6 hidden mlb-menu-board" id="hot-split-card" style="border-color:rgba(251,146,60,.4)">
           <div class="section-hdr" style="color:#fb923c">🔥 Hot Hitters Split</div>
           <div style="font-size:.72rem;color:#94a3b8;margin:-4px 0 8px;line-height:1.6">Hitters batting over .270 in ALL THREE recent splits: Last-10 H/A BA &middot; Full-season Day/Night BA &middot; Last-10 G# H/A BA. Bet: to record a hit.</div>
           <div id="hot-split-body" class="mlb-picks-grid"></div>
           <div id="hot-split-more"></div>
         </div>
-        <div class="card p-6 hidden" id="cold-split-card" style="border-color:rgba(96,165,250,.35)">
+        <div class="card p-6 hidden mlb-menu-board" id="cold-split-card" style="border-color:rgba(96,165,250,.35)">
           <div class="section-hdr" style="color:#60a5fa">❄️ Cold Batters</div>
           <div style="font-size:.72rem;color:#94a3b8;margin:-4px 0 8px;line-height:1.6">Hitters in a genuine slump: Last-10 H/A BA &le; .220 <strong style="color:#60a5fa">AND</strong> hit in &le;40% of their true last-10 games. Market: Under 1.5 Total Bases. Tap a card to see vs-pitcher &amp; vs-team stats.</div>
           <div id="cold-split-body" class="mlb-picks-grid"></div>
           <div id="cold-split-more"></div>
         </div>
-        <div class="card p-6 hidden" id="ninety-pct-card" style="border-color:rgba(255,215,0,.35)">
+        <div class="card p-6 hidden mlb-menu-board" id="ninety-pct-card" style="border-color:rgba(255,215,0,.35)">
           <div class="section-hdr" style="color:#fbbf24">💯 80-100% Locks</div>
           <div style="font-size:.72rem;color:#94a3b8;margin:-4px 0 8px;line-height:1.6">Cross-category picks where the player has hit their prop <strong style="color:#fbbf24">80%+ of the time</strong> (min 5 games) — vs today&#39;s opponent or last-10 games. All categories included. Top 10 board + 20 overflow.</div>
           <div id="ninety-pct-body" class="mlb-picks-grid"></div>
           <div id="ninety-pct-more"></div>
         </div>
-        <div class="card p-6 hidden" id="triple-split-card" style="border-color:rgba(34,211,238,.4)">
+        <div class="card p-6 hidden mlb-menu-board" id="triple-split-card" style="border-color:rgba(34,211,238,.4)">
           <div class="section-hdr" style="color:#22d3ee">🔱 Triple Split Club</div>
           <div style="font-size:.72rem;color:#94a3b8;margin:-4px 0 8px;line-height:1.6">Hitters batting over .275 in ALL THREE of today&#39;s splits: Home/Away &middot; Day/Night &middot; Game of series. Bet: to record a hit.</div>
           <div id="triple-split-body" class="mlb-picks-grid"></div>
           <div id="triple-split-more"></div>
         </div>
-        <div class="card p-6 hidden" id="five-star-card" style="border-color:rgba(167,139,250,.5)">
+        <div class="card p-6 hidden mlb-menu-board" id="five-star-card" style="border-color:rgba(167,139,250,.5)">
           <div class="section-hdr" style="color:#a78bfa">⭐ 5 Star Split</div>
           <div style="font-size:.72rem;color:#94a3b8;margin:-4px 0 8px;line-height:1.6">Triple Split hitters (over .275 in last-10 Home/Away, Day/Night &amp; series-game splits) who ALSO clear 60%+ games with a hit vs today&#39;s opponent AND 60%+ over their last 10 games. Each carries its single best production market by last-10 over-rate. Fully tracked. Click any card for recent history.</div>
           <div id="five-star-body" class="mlb-picks-grid"></div>
           <div id="five-star-more"></div>
         </div>
-        <div class="card p-6 hidden" id="club-plays-card" style="border-color:rgba(244,114,182,.5)">
+        <div class="card p-6 hidden mlb-menu-board" id="club-plays-card" style="border-color:rgba(244,114,182,.5)">
           <div class="section-hdr" style="color:#f472b6">🏆 Club Plays</div>
           <div style="font-size:.72rem;color:#94a3b8;margin:-4px 0 8px;line-height:1.6">Every member of today&#39;s HRR Special, Triple Split Club and 5 Star Split boards, each carrying his SINGLE best production market by last-10 over-rate: RBI O0.5 &middot; Runs O0.5 &middot; H+R+RBI O1.5 &middot; Total Bases O1.5 &middot; Walks O0.5 (no hit props). Top 10 only. Own track record. Click any card for recent history.</div>
           <div id="club-plays-body" class="mlb-picks-grid"></div>
           <div id="club-plays-more"></div>
         </div>
-        <div class="card p-6 hidden" id="hrr-over-card" style="border-color:rgba(251,146,60,.25)">
+        <div class="card p-6 hidden" id="hrr-over-card" data-grp="hit" data-mkt="hrr" data-side="OVER" style="border-color:rgba(251,146,60,.25)">
           <div class="section-hdr" style="color:#fb923c">🔥 Top 10 Over 1.5 HRR</div>
           <div id="hrr-over-body" class="mlb-picks-grid"></div>
           <div id="hrr-over-more"></div>
         </div>
-        <div class="card p-6 hidden" id="hrr-under-card" style="border-color:rgba(255,138,101,.25)">
+        <div class="card p-6 hidden" id="hrr-under-card" data-grp="hit" data-mkt="hrr" data-side="UNDER" style="border-color:rgba(255,138,101,.25)">
           <div class="section-hdr" style="color:#ff8a65">🔥 Top 10 Under 1.5 HRR</div>
           <div id="hrr-under-body" class="mlb-picks-grid"></div>
           <div id="hrr-under-more"></div>
         </div>
-        <div class="card p-6 hidden" id="rbi-over-card" style="border-color:rgba(245,158,11,.25)">
+        <div class="card p-6 hidden" id="rbi-over-card" data-grp="hit" data-mkt="rbi" data-side="OVER" style="border-color:rgba(245,158,11,.25)">
           <div class="section-hdr" style="color:#f59e0b">💥 Top 10 Over 0.5 RBI</div>
           <div id="rbi-over-body" class="mlb-picks-grid"></div>
           <div id="rbi-over-more"></div>
         </div>
-        <div class="card p-6 hidden" id="rbi-under-card" style="border-color:rgba(255,138,101,.25)">
+        <div class="card p-6 hidden" id="rbi-under-card" data-grp="hit" data-mkt="rbi" data-side="UNDER" style="border-color:rgba(255,138,101,.25)">
           <div class="section-hdr" style="color:#ff8a65">💥 Top 10 Under 0.5 RBI</div>
           <div id="rbi-under-body" class="mlb-picks-grid"></div>
           <div id="rbi-under-more"></div>
         </div>
-        <div class="card p-6 hidden" id="hr-over-card" style="border-color:rgba(244,63,94,.25)">
+        <div class="card p-6 hidden" id="hr-over-card" data-grp="hit" data-mkt="hr" data-side="OVER" style="border-color:rgba(244,63,94,.25)">
           <div class="section-hdr" style="color:#f43f5e">💣 Top 10 Over 0.5 HR</div>
           <div id="hr-over-body" class="mlb-picks-grid"></div>
           <div id="hr-over-more"></div>
         </div>
-        <div class="card p-6 hidden" id="hr-under-card" style="border-color:rgba(255,138,101,.25)">
+        <div class="card p-6 hidden" id="hr-under-card" data-grp="hit" data-mkt="hr" data-side="UNDER" style="border-color:rgba(255,138,101,.25)">
           <div class="section-hdr" style="color:#ff8a65">💣 Top 10 Under 0.5 HR</div>
           <div id="hr-under-body" class="mlb-picks-grid"></div>
           <div id="hr-under-more"></div>
         </div>
-        <div class="card p-6 hidden" id="runs-over-card" style="border-color:rgba(96,165,250,.25)">
+        <div class="card p-6 hidden" id="runs-over-card" data-grp="hit" data-mkt="runs" data-side="OVER" style="border-color:rgba(96,165,250,.25)">
           <div class="section-hdr" style="color:#60a5fa">🏃 Top 10 Over 0.5 Run</div>
           <div id="runs-over-body" class="mlb-picks-grid"></div>
           <div id="runs-over-more"></div>
         </div>
-        <div class="card p-6 hidden" id="runs-under-card" style="border-color:rgba(255,138,101,.25)">
+        <div class="card p-6 hidden" id="runs-under-card" data-grp="hit" data-mkt="runs" data-side="UNDER" style="border-color:rgba(255,138,101,.25)">
           <div class="section-hdr" style="color:#ff8a65">🏃 Top 10 Under 0.5 Run</div>
           <div id="runs-under-body" class="mlb-picks-grid"></div>
           <div id="runs-under-more"></div>
         </div>
-        <div class="card p-6 hidden" id="bwalk-over-card" style="border-color:rgba(52,211,153,.25)">
+        <div class="card p-6 hidden" id="bwalk-over-card" data-grp="hit" data-mkt="bwalk" data-side="OVER" style="border-color:rgba(52,211,153,.25)">
           <div class="section-hdr" style="color:#34d399">🚶 Top 10 Over 0.5 Walks</div>
           <div id="bwalk-over-body" class="mlb-picks-grid"></div>
           <div id="bwalk-over-more"></div>
         </div>
-        <div class="card p-6 hidden" id="bwalk-under-card" style="border-color:rgba(255,138,101,.25)">
+        <div class="card p-6 hidden" id="bwalk-under-card" data-grp="hit" data-mkt="bwalk" data-side="UNDER" style="border-color:rgba(255,138,101,.25)">
           <div class="section-hdr" style="color:#ff8a65">🚶 Top 10 Under 0.5 Walks</div>
           <div id="bwalk-under-body" class="mlb-picks-grid"></div>
           <div id="bwalk-under-more"></div>
         </div>
-        <div class="card p-6 hidden" id="batter-k-over-card" style="border-color:rgba(167,139,250,.25)">
+        <div class="card p-6 hidden" id="batter-k-over-card" data-grp="hit" data-mkt="bk" data-side="OVER" style="border-color:rgba(167,139,250,.25)">
           <div class="section-hdr" style="color:#a78bfa">🌀 Top 10 Batter Strikeouts Over 0.5</div>
           <div id="batter-k-over-body" class="mlb-picks-grid"></div>
           <div id="batter-k-over-more"></div>
         </div>
-        <div class="card p-6 hidden" id="batter-k-under-card" style="border-color:rgba(255,138,101,.25)">
+        <div class="card p-6 hidden" id="batter-k-under-card" data-grp="hit" data-mkt="bk" data-side="UNDER" style="border-color:rgba(255,138,101,.25)">
           <div class="section-hdr" style="color:#ff8a65">🌀 Top 10 Batter Strikeouts Under 0.5</div>
           <div id="batter-k-under-body" class="mlb-picks-grid"></div>
           <div id="batter-k-under-more"></div>
         </div>
         <!-- SECTION 2: PITCHING -->
-        <div class="section-hdr" style="color:#63cab7;font-size:1.05rem;margin-top:8px">⚾ PITCHING</div>
-        <div class="card p-6 hidden" id="pitch-day-card" style="border-color:rgba(99,202,183,.35)">
+        <div class="section-hdr" data-hdr="pit" style="color:#63cab7;font-size:1.05rem;margin-top:8px">⚾ PITCHING</div>
+        <div class="card p-6 hidden" id="pitch-day-card" data-grp="pit" data-mkt="ptop" style="border-color:rgba(99,202,183,.35)">
           <div class="section-hdr" style="color:#63cab7">🎯 Top 10 Pitching Props of the Day</div>
           <p class="text-xs text-slate-400 mb-3" style="margin-top:-4px">Best pitcher plays across all markets (K · Hits · Outs · ER · Walks) ranked by Expected Value. Click any card for recent history.</p>
           <div id="pitch-day-body" class="mlb-picks-grid"></div>
           <div id="pitch-day-more"></div>
         </div>
-        <div class="card p-6 hidden" id="pitcher-all-card" style="border-color:rgba(99,202,183,.25)">
+        <div class="card p-6 hidden" id="pitcher-all-card" data-grp="pit" data-mkt="pall" style="border-color:rgba(99,202,183,.25)">
           <div class="section-hdr" style="color:#63cab7">⚾ All Pitcher Cards</div>
           <p class="text-xs text-slate-400 mb-3" style="margin-top:-4px">Every starter today. Click any pitcher for all 5 markets (K · Hits · Outs · ER · Walks).</p>
           <div id="pitcher-all-body" class="mlb-picks-grid"></div>
           <div id="pitcher-all-more"></div>
         </div>
-        <div class="card p-6 hidden" id="k-over-card" style="border-color:rgba(99,202,183,.25)">
+        <div class="card p-6 hidden" id="k-over-card" data-grp="pit" data-mkt="pk" data-side="OVER" style="border-color:rgba(99,202,183,.25)">
           <div class="section-hdr" style="color:#63cab7">⚡ Top Strikeout Overs</div>
           <div id="pitcher-k-over-body" class="mlb-picks-grid"></div>
           <div id="pitcher-k-over-more"></div>
         </div>
-        <div class="card p-6 hidden" id="k-under-card" style="border-color:rgba(255,138,101,.25)">
+        <div class="card p-6 hidden" id="k-under-card" data-grp="pit" data-mkt="pk" data-side="UNDER" style="border-color:rgba(255,138,101,.25)">
           <div class="section-hdr" style="color:#ff8a65">⬇ Top Strikeout Unders</div>
           <div id="pitcher-k-under-body" class="mlb-picks-grid"></div>
           <div id="pitcher-k-under-more"></div>
         </div>
-        <div class="card p-6 hidden" id="prop-ha-over-card" style="border-color:rgba(248,113,113,.25)">
+        <div class="card p-6 hidden" id="prop-ha-over-card" data-grp="pit" data-mkt="pha" data-side="OVER" style="border-color:rgba(248,113,113,.25)">
           <div class="section-hdr" style="color:#f87171">🎯 Top 10 Over Hits Allowed</div>
           <div id="prop-ha-over-body" class="mlb-picks-grid"></div>
           <div id="prop-ha-over-more"></div>
         </div>
-        <div class="card p-6 hidden" id="prop-ha-under-card" style="border-color:rgba(255,138,101,.25)">
+        <div class="card p-6 hidden" id="prop-ha-under-card" data-grp="pit" data-mkt="pha" data-side="UNDER" style="border-color:rgba(255,138,101,.25)">
           <div class="section-hdr" style="color:#ff8a65">🎯 Top 10 Under Hits Allowed</div>
           <div id="prop-ha-under-body" class="mlb-picks-grid"></div>
           <div id="prop-ha-under-more"></div>
         </div>
-        <div class="card p-6 hidden" id="prop-outs-over-card" style="border-color:rgba(167,139,250,.25)">
+        <div class="card p-6 hidden" id="prop-outs-over-card" data-grp="pit" data-mkt="pouts" data-side="OVER" style="border-color:rgba(167,139,250,.25)">
           <div class="section-hdr" style="color:#a78bfa">🔢 Top 10 Over Outs</div>
           <div id="prop-outs-over-body" class="mlb-picks-grid"></div>
           <div id="prop-outs-over-more"></div>
         </div>
-        <div class="card p-6 hidden" id="prop-outs-under-card" style="border-color:rgba(255,138,101,.25)">
+        <div class="card p-6 hidden" id="prop-outs-under-card" data-grp="pit" data-mkt="pouts" data-side="UNDER" style="border-color:rgba(255,138,101,.25)">
           <div class="section-hdr" style="color:#ff8a65">🔢 Top 10 Under Outs</div>
           <div id="prop-outs-under-body" class="mlb-picks-grid"></div>
           <div id="prop-outs-under-more"></div>
         </div>
-        <div class="card p-6 hidden" id="prop-er-over-card" style="border-color:rgba(251,146,60,.25)">
+        <div class="card p-6 hidden" id="prop-er-over-card" data-grp="pit" data-mkt="per" data-side="OVER" style="border-color:rgba(251,146,60,.25)">
           <div class="section-hdr" style="color:#fb923c">🔥 Top 10 Over Earned Runs</div>
           <div id="prop-er-over-body" class="mlb-picks-grid"></div>
           <div id="prop-er-over-more"></div>
         </div>
-        <div class="card p-6 hidden" id="prop-er-under-card" style="border-color:rgba(255,138,101,.25)">
+        <div class="card p-6 hidden" id="prop-er-under-card" data-grp="pit" data-mkt="per" data-side="UNDER" style="border-color:rgba(255,138,101,.25)">
           <div class="section-hdr" style="color:#ff8a65">🔥 Top 10 Under Earned Runs</div>
           <div id="prop-er-under-body" class="mlb-picks-grid"></div>
           <div id="prop-er-under-more"></div>
         </div>
-        <div class="card p-6 hidden" id="prop-bb-over-card" style="border-color:rgba(52,211,153,.25)">
+        <div class="card p-6 hidden" id="prop-bb-over-card" data-grp="pit" data-mkt="pbb" data-side="OVER" style="border-color:rgba(52,211,153,.25)">
           <div class="section-hdr" style="color:#34d399">🚶 Top 10 Over Walks Allowed</div>
           <div id="prop-bb-over-body" class="mlb-picks-grid"></div>
           <div id="prop-bb-over-more"></div>
         </div>
-        <div class="card p-6 hidden" id="prop-bb-under-card" style="border-color:rgba(255,138,101,.25)">
+        <div class="card p-6 hidden" id="prop-bb-under-card" data-grp="pit" data-mkt="pbb" data-side="UNDER" style="border-color:rgba(255,138,101,.25)">
           <div class="section-hdr" style="color:#ff8a65">🚶 Top 10 Under Walks Allowed</div>
           <div id="prop-bb-under-body" class="mlb-picks-grid"></div>
           <div id="prop-bb-under-more"></div>
         </div>
-      <div class="card p-6" id="by-game-card">
+      <div class="card p-6 mlb-menu-board" id="by-game-card">
         <div class="section-hdr" style="color:#f59e0b">🏟️ Picks by Game</div>
         <p class="text-xs text-slate-500 mb-3">Pick your team's game to see all picks for that matchup.</p>
         <div id="by-game-body"></div>
@@ -15853,6 +15916,128 @@ function downloadMyBetsCSV(){
   window.addEventListener('resize',_t,{passive:true});
   _t();
 })();
+</script>
+<script>
+// Records & Tools menu: every record, special board and tool opens in one closable
+// overlay (Close button, Esc, or click outside). Panels return to their page slot on close.
+var _MLB_OV_TITLES={'mlbGpWrap':'&#128302; Game Predictor','ninety-pct-card':'&#128175; 80-100% Locks','hrr-special-card':'&#11088; HRR Special','hot-split-card':'&#128293; Hot Hitters Split','cold-split-card':'&#10052;&#65039; Cold Batters','triple-split-card':'&#128305; Triple Split Club','five-star-card':'&#11088; 5 Star Split','club-plays-card':'&#127942; Club Plays','by-game-card':'&#127967;&#65039; Picks by Game','player-search-card':'&#128269; Player Lookup','betting-context-card':'&#9918; Prop Strategy Master Sheet','track-card':'&#127942; Track Record','ovf-card':'&#11088; Overflow Tracker','hrtrk-card':'&#128163; HR Tracker','gptrk-card':'&#128302; Game Predictor Record','dow-card':'&#128197; Day-of-Week Report','mlb-coach-track-card':'&#127919; Coach Edge Record','mybets-card':'&#128176; My Bets','parlayCard':'&#127920; Auto Parlay Builder'};
+var _MLB_OV_RECORDS={'track-card':1,'ovf-card':1,'hrtrk-card':1,'gptrk-card':1,'dow-card':1,'mybets-card':1,'mlb-coach-track-card':1};
+var _mlbOvHome={};
+function _mlbNavToggle(e){
+  if(e)e.stopPropagation();
+  var m=document.getElementById('mlbNavMenu'),b=document.getElementById('mlbNavMenuBtn');
+  var open=!m.classList.contains('open');m.classList.toggle('open',open);if(b)b.setAttribute('aria-expanded',open?'true':'false');
+}
+function _mlbNavClose(){var m=document.getElementById('mlbNavMenu'),b=document.getElementById('mlbNavMenuBtn');if(m)m.classList.remove('open');if(b)b.setAttribute('aria-expanded','false');}
+function _mlbNavGo(fn){_mlbNavClose();try{fn();}catch(err){console.error(err);}}
+document.addEventListener('click',function(e){var w=e.target.closest?e.target.closest('.mlb-menu'):null;if(!w)_mlbNavClose();});
+document.addEventListener('keydown',function(e){if(e.key==='Escape'){_mlbNavClose();_mlbOvClose();}});
+function _mlbOvHost(){
+  var ov=document.getElementById('mlbRecOv');
+  if(!ov){
+    ov=document.createElement('div');ov.id='mlbRecOv';
+    ov.setAttribute('role','dialog');ov.setAttribute('aria-modal','true');
+    ov.innerHTML='<div id="mlbRecPanel"><div class="mlb-rec-bar"><span class="mlb-rec-title" id="mlbRecTitle"></span><button type="button" class="mlb-rec-close" onclick="_mlbOvClose()" aria-label="Close">&#10005; Close</button></div><div id="mlbRecNote" class="mlb-rec-note" style="display:none"></div><div id="mlbRecSlot"></div></div>';
+    ov.addEventListener('click',function(e){if(e.target===ov)_mlbOvClose();});
+    document.body.appendChild(ov);
+  }
+  return ov;
+}
+function _mlbOvReturn(){
+  var slot=document.getElementById('mlbRecSlot');if(!slot)return;
+  Array.prototype.slice.call(slot.children).forEach(function(el){
+    var mark=_mlbOvHome[el.id];
+    if(mark&&mark.parentNode)mark.parentNode.insertBefore(el,mark.nextSibling);
+    if(_MLB_OV_RECORDS[el.id])el.classList.add('hidden');
+  });
+}
+function _mlbOvOpen(id,note){
+  var el=document.getElementById(id);if(!el)return null;
+  var ov=_mlbOvHost(),slot=document.getElementById('mlbRecSlot');
+  if(el.parentNode!==slot){
+    _mlbOvReturn();
+    if(!_mlbOvHome[id]&&el.parentNode){
+      var mark=document.createComment('mlb-overlay-home');
+      el.parentNode.insertBefore(mark,el);_mlbOvHome[id]=mark;
+    }
+    slot.appendChild(el);
+  }
+  var t=document.getElementById('mlbRecTitle');if(t)t.innerHTML=_MLB_OV_TITLES[id]||'';
+  var n=document.getElementById('mlbRecNote');if(n){n.innerHTML=note||'';n.style.display=note?'block':'none';}
+  ov.classList.add('open');ov.scrollTop=0;
+  document.body.classList.add('mlb-rec-open');
+  return el;
+}
+function _mlbOvClose(){
+  _mlbOvReturn();
+  var ov=document.getElementById('mlbRecOv');if(ov)ov.classList.remove('open');
+  document.body.classList.remove('mlb-rec-open');
+}
+function _mlbBoardOpen(id){
+  var el=document.getElementById(id);if(!el)return;
+  var note='';
+  if(!window._lastResult){note='Load or run picks first &#8212; this board is built from the loaded slate.';}
+  else{
+    var probe=(id==='mlbGpWrap')?document.getElementById('game-pred-card'):el;
+    if(probe&&probe.classList.contains('hidden'))note='No plays on this board for the loaded slate.';
+  }
+  _mlbOvOpen(id,note);
+}
+function _mlbOpenStrategy(){
+  _mlbOvOpen('betting-context-card');
+  var b=document.getElementById('betting-context-body');
+  if(b&&b.classList.contains('hidden')&&typeof _bcToggle==='function')_bcToggle();
+}
+// Closing a record from its own Close button closes the overlay too.
+(function(){
+  if(typeof hide!=='function')return;
+  var _orig=hide;
+  hide=function(id){
+    var slot=document.getElementById('mlbRecSlot'),el=document.getElementById(id);
+    if(slot&&el&&el.parentNode===slot){_mlbOvClose();return;}
+    _orig(id);
+  };
+})();
+// Category menu / Games pill: boards that now live in the menu open in the overlay;
+// a filtered-out Top 10 board resets the market chooser before jumping.
+(function(){
+  if(typeof _jumpTo!=='function')return;
+  var _orig=_jumpTo;
+  _jumpTo=function(id){
+    var el=document.getElementById(id);if(!el)return;
+    var board=el.classList.contains('mlb-menu-board')?el:(el.closest?el.closest('.mlb-menu-board'):null);
+    if(board&&board.id){_mlbBoardOpen(board.id);return;}
+    if(el.classList.contains('mlb-flt-off')){_mlbMkt='all';_mlbSide='ALL';_mlbMktApply();}
+    _orig(id);
+  };
+})();
+// Any route into a record (menu, Coach button, GP card button) opens it in the overlay.
+[['openTrackRecord','track-card'],['openOverflow','ovf-card'],['openHRTracker','hrtrk-card'],['openGPTracker','gptrk-card'],['openDowReport','dow-card'],['openMyBets','mybets-card'],['openMlbCoachTrack','mlb-coach-track-card']].forEach(function(pair){
+  var fn=window[pair[0]];if(typeof fn!=='function')return;
+  window[pair[0]]=function(){
+    var slot=document.getElementById('mlbRecSlot'),el=document.getElementById(pair[1]);
+    if(el&&(!slot||el.parentNode!==slot))_mlbOvOpen(pair[1]);
+    return fn.apply(this,arguments);
+  };
+});
+// Top 10 market / side chooser (display only; boards and picks are unchanged).
+var _mlbMkt='all',_mlbSide='ALL';
+var _MLB_MKT_GRP={hits:'hit',tb:'hit',hrr:'hit',rbi:'hit',hr:'hit',runs:'hit',bwalk:'hit',bk:'hit',ptop:'pit',pall:'pit',pk:'pit',pha:'pit',pouts:'pit',per:'pit',pbb:'pit'};
+function _mlbMktApply(){
+  var m=_mlbMkt,sd=_mlbSide;
+  document.querySelectorAll('[data-mkt]').forEach(function(c){
+    var ok=(m==='all'||m===c.getAttribute('data-grp')||m===c.getAttribute('data-mkt'));
+    var cs=c.getAttribute('data-side');
+    if(ok&&sd!=='ALL'&&cs&&cs!==sd)ok=false;
+    c.classList.toggle('mlb-flt-off',!ok);
+  });
+  var g=(m==='all')?'':(m==='hit'||m==='pit')?m:_MLB_MKT_GRP[m];
+  document.querySelectorAll('[data-hdr]').forEach(function(h){h.classList.toggle('mlb-flt-off',!!g&&h.getAttribute('data-hdr')!==g);});
+  document.querySelectorAll('#mlbMktBar [data-mk]').forEach(function(b){b.classList.toggle('active',b.getAttribute('data-mk')===m);});
+  document.querySelectorAll('#mlbMktBar [data-sd]').forEach(function(b){b.classList.toggle('active',b.getAttribute('data-sd')===sd);});
+}
+function _mlbMktSet(m){_mlbMkt=m;_mlbMktApply();}
+function _mlbSideSet(sd){_mlbSide=sd;_mlbMktApply();}
 </script>
 </body>
 </html>
