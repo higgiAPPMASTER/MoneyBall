@@ -26089,3 +26089,83 @@ _MLB_DHC_UI = r"""
 _dhc_p = _HTML.rsplit("</body>", 1)
 _HTML = _dhc_p[0] + _MLB_DHC_UI + "\n</body>" + _dhc_p[1] if len(_dhc_p) == 2 else _HTML + _MLB_DHC_UI
 
+# ═══════════════════════════════════════════════════════════════════════════════
+# MLB UNIFIED POST-RUN AUTO-CAPTURE (ZERO MANUAL CLICKS NEEDED)
+# ═══════════════════════════════════════════════════════════════════════════════
+import threading as _mlb_uc_th, time as _mlb_uc_tm
+_MLB_UNI_CAP_LOCK = _mlb_uc_th.Lock()
+_MLB_UNI_CAP_STATE = {"running": False, "last": 0.0}
+
+def _mlb_uni_cap_bg():
+    with _MLB_UNI_CAP_LOCK:
+        _MLB_UNI_CAP_STATE["last"] = _mlb_uc_tm.time()
+        if _MLB_UNI_CAP_STATE["running"]:
+            return
+        _MLB_UNI_CAP_STATE["running"] = True
+
+    def _go():
+        try:
+            while _mlb_uc_tm.time() - _MLB_UNI_CAP_STATE["last"] < 45:
+                _mlb_uc_tm.sleep(5)
+            jobs = [
+                ("Only #1s #1", lambda: _o1_build("top", True)),
+                ("Only #1s #2", lambda: _o1_build("top2", True)),
+                ("Consensus", lambda: _cp_today(capture=True)),
+                ("Bank Protocol top", lambda: _bp_build(capture=True, mode="top")),
+                ("Bank Protocol top2", lambda: _bp_build(capture=True, mode="top2")),
+                ("Bank Protocol mix", lambda: _bp_build(capture=True, mode="mix")),
+                ("DOW Win Bank top", lambda: _dw_build(capture=True, mode="top")),
+                ("DOW Win Bank top2", lambda: _dw_build(capture=True, mode="top2")),
+                ("DOW Win Bank mix", lambda: _dw_build(capture=True, mode="mix")),
+                ("DOW Singles top", lambda: _dws_build(capture=True, mode="top")),
+                ("DOW Singles top2", lambda: _dws_build(capture=True, mode="top2")),
+                ("DOW Singles mix", lambda: _dws_build(capture=True, mode="mix")),
+                ("Top Picks Parlays top", lambda: _tpp_build(capture=True, mode="top")),
+                ("Top Picks Parlays top2", lambda: _tpp_build(capture=True, mode="top2")),
+                ("Top Picks Parlays mix", lambda: _tpp_build(capture=True, mode="mix")),
+                ("New Bank Test", lambda: _nbtp_build(capture=True)),
+                ("Edge Angle fade", lambda: _ea_build_fade(True)),
+                ("Edge Angle stacks", lambda: _ea_build_stacks(True)),
+                ("Edge Angle rest_alt", lambda: _ea_build_rest_alt(True)),
+                ("Daily Master Plan #1", lambda: _dmp_build("1", True)),
+                ("Daily Master Plan #2", lambda: _dmp_build("2", True)),
+                ("SLG dow/roi", lambda: _slg_build("dow", "roi", True)),
+                ("SLG all/roi", lambda: _slg_build("all", "roi", True)),
+                ("SLG dow/win", lambda: _slg_build("dow", "win", True)),
+                ("SLG all/win", lambda: _slg_build("all", "win", True)),
+            ]
+            for _lbl, _fn in jobs:
+                try:
+                    _fn()
+                except Exception as _exc:
+                    print(f"[mlb-uni-cap] {_lbl} failed: {_exc}")
+            try:
+                _d = _t3_today()
+                _res = _load_disk_cache(_d)
+                if not _res and _SB_URL and _SB_KEY:
+                    _sbp = _sb_get("mpa_track_ledger", {
+                        "app": "eq.mlb", "date": f"eq.{_d}",
+                        "category": f"eq.{_PICKS_CAT}", "side": "eq.ALL", "select": "detail",
+                    })
+                    if _sbp and isinstance(_sbp[0].get("detail"), dict):
+                        _res = _sbp[0]["detail"]
+                if _res:
+                    _dhc = _mlb_dhc_compute(_res, _d)
+                    if _dhc.get("hot") or _dhc.get("cold"):
+                        _mlb_dhc_save_snapshot(_d, _dhc)
+            except Exception as _exc:
+                print(f"[mlb-uni-cap] Double Hot/Cold failed: {_exc}")
+        finally:
+            with _MLB_UNI_CAP_LOCK:
+                _MLB_UNI_CAP_STATE["running"] = False
+
+    _mlb_uc_th.Thread(target=_go, daemon=True, name="mlb-uni-cap").start()
+
+_mlb_uni_t3_orig = _t3_capture_bg
+def _t3_capture_bg():
+    _mlb_uni_t3_orig()
+    try:
+        _mlb_uni_cap_bg()
+    except Exception as _exc:
+        print(f"[mlb-uni-cap] schedule error: {_exc}")
+
