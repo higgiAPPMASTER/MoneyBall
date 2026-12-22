@@ -1,5 +1,5 @@
 """
-main.py — FastAPI app for MoneyBall
+main.py — FastAPI app for Money Ball
   • POST /api/login          — get JWT token
   • POST /api/run            — kick off pipeline (returns task_id)
   • GET  /api/stream/{id}   — SSE progress stream (token as query param)
@@ -471,7 +471,7 @@ def _is_tester_token(token: str) -> bool:
 from replit_push import push_picks_to_replit  # pushes daily picks to Replit DB
 
 
-app = FastAPI(title="MoneyBall", docs_url=None, redoc_url=None)
+app = FastAPI(title="Money Ball", docs_url=None, redoc_url=None)
 executor = ThreadPoolExecutor(max_workers=4)
 _tasks: dict = {}
 _cache: dict = {}
@@ -4507,7 +4507,7 @@ _HTML = """
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>MLB MoneyBall &mdash; Money Picks Arena</title>
+  <title>MLB Money Ball &mdash; Money Picks Arena</title>
   <link href="https://fonts.googleapis.com/css2?family=Playfair+Display:wght@400;700;900&family=Source+Sans+Pro:wght@300;400;600;700&display=swap" rel="stylesheet">
   <style>
     /* responsive: phones & tablets (mobile fit) */
@@ -4748,7 +4748,7 @@ _HTML = """
   <div class="card p-10 w-full max-w-md shadow-2xl">
     <div class="text-center mb-8">
       <div style="font-size:7rem;line-height:1;margin-bottom:12px">⚾</div>
-      <h1 style="font-size:3rem;font-weight:900;letter-spacing:-1px">MoneyBall</h1>
+      <h1 style="font-size:3rem;font-weight:900;letter-spacing:-1px">Money Ball</h1>
       <p class="text-slate-400 text-sm mt-1">Your daily MLB edge ⚫🟡</p>
     </div>
     <div id="login-error" class="hidden" style="background:rgba(185,28,28,.4);border:1px solid #b91c1c;color:#fca5a5;border-radius:8px;padding:12px 16px;font-size:.875rem;margin-bottom:16px"></div>
@@ -4815,7 +4815,7 @@ _HTML = """
   </nav>
   <main class="flex-1 px-4 py-6 max-w-7xl mx-auto w-full space-y-6">
     <div style="text-align:center;margin-bottom:32px">
-      <h1 style="font-family:'Playfair Display',serif;font-size:2.6rem;font-weight:900;color:#fff;margin-bottom:6px">MLB <span style="color:#f59e0b">MoneyBall</span></h1>
+      <h1 style="font-family:'Playfair Display',serif;font-size:2.6rem;font-weight:900;color:#fff;margin-bottom:6px">MLB <span style="color:#f59e0b">Money Ball</span></h1>
       <p style="font-size:.85rem;color:#6b7280;letter-spacing:.15em;text-transform:uppercase">MLB Daily Picks</p>
     </div>
     <div id="betting-context-card" class="card mlb-menu-board" style="max-width:960px;margin:0 auto 18px;padding:0;overflow:hidden">
@@ -15934,7 +15934,7 @@ function downloadMyBetsCSV(){
 </div>
 <footer style="text-align:center;padding:32px 24px;color:#4b5563;font-size:.78rem;border-top:1px solid #1c1c1c;margin-top:24px;font-family:'Source Sans Pro',sans-serif">
   <div style="font-family:'Playfair Display',serif;color:#f59e0b;font-weight:700;font-size:.95rem;margin-bottom:6px">Money Picks Arena</div>
-  <div>MLB MoneyBall &middot; Daily Picks</div>
+  <div>MLB Money Ball &middot; Daily Picks</div>
   <div style="margin-top:8px;font-size:.7rem">For entertainment only. Not a betting service. Must be 18+. Please gamble responsibly.</div>
 </footer>
 <button id="back-to-top" onclick="window.scrollTo({top:0,behavior:'smooth'})" title="Back to top"
