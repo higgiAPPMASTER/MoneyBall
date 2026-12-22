@@ -17193,6 +17193,7 @@ def _t3_record(full: bool = False, month: str = "", win: bool = False, dow: str 
     groups = {g: {"label": g, "sizes": {n: {"legs": n, "parlays": 0, "wins": 0, "losses": 0, "pushes": 0,
                                              "pending": 0, "net": 0.0} for n in sizes_all}, "days": []}
               for g in _T3_GROUPS}
+    _box_fb = {}
     for s in snaps:
         d = s.get("date")
         sizes = (s.get("detail") or {}).get("sizes") or {}
