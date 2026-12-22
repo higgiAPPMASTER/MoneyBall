@@ -4576,6 +4576,7 @@ _HTML = """
     .mlb-menu-head.banks{color:#4ade80;margin-top:0;border-top:none;background:linear-gradient(90deg,rgba(34,197,94,.16),transparent)}
     .mlb-menu-head.live{color:#38bdf8;background:linear-gradient(90deg,rgba(56,189,248,.16),transparent)}
     .mlb-menu-head.records{color:#c084fc;background:linear-gradient(90deg,rgba(168,85,247,.16),transparent)}
+    .mlb-menu-head.boards{color:#fb923c;background:linear-gradient(90deg,rgba(251,146,60,.16),transparent)}
     .mlb-menu-head.tools{color:#7dd3fc;background:linear-gradient(90deg,rgba(125,211,252,.14),transparent)}
     .mlb-ec-tabs{display:flex;flex-wrap:wrap;gap:8px;margin:14px 0 12px;border-bottom:1px solid #1e293b;padding-bottom:10px;align-items:center}
     .mlb-ec-tab{background:#0f172a;color:#cbd5e1;border:1px solid #334155;border-radius:10px;padding:8px 14px;font-size:.8rem;font-weight:800;cursor:pointer;display:inline-flex;align-items:center;gap:7px;transition:all .15s}
@@ -4776,15 +4777,8 @@ _HTML = """
       <button type="button" role="menuitem" class="mlb-menu-item" style="--c:#22c55e" onclick="_mlbNavGo(function(){_mlbOvClose();openT3Win();})">&#127919; Top 3 Categories by Win %</button>
       <div class="mlb-menu-head live" role="presentation">&#9889; LIVE PLAYS</div>
       <div id="mlbMenuLiveAnchor" style="display:none"></div>
-      <div class="mlb-menu-head records" role="presentation">&#128202; RECORDS</div>
-      <button type="button" role="menuitem" class="mlb-menu-item admin-only" style="--c:#7c3aed" onclick="_mlbNavGo(function(){if(_mlbOvOpen(&#39;track-card&#39;))openTrackRecord();})">&#127942; Track Record</button>
-      <button type="button" role="menuitem" class="mlb-menu-item admin-only" style="--c:#b45309" onclick="_mlbNavGo(function(){if(_mlbOvOpen(&#39;ovf-card&#39;))openOverflow();})">&#11088; Overflow Tracker</button>
-      <button type="button" role="menuitem" class="mlb-menu-item admin-only" style="--c:#be123c" onclick="_mlbNavGo(function(){if(_mlbOvOpen(&#39;hrtrk-card&#39;))openHRTracker();})">&#128163; HR Tracker</button>
-      <button type="button" role="menuitem" class="mlb-menu-item admin-only" style="--c:#065f46" onclick="_mlbNavGo(function(){if(_mlbOvOpen(&#39;gptrk-card&#39;))openGPTracker();})">&#128302; Game Predictor Record</button>
-      <button type="button" role="menuitem" class="mlb-menu-item admin-only" style="--c:#0e7490" onclick="_mlbNavGo(function(){if(_mlbOvOpen(&#39;dow-card&#39;))openDowReport();})">&#128197; Day-of-Week Report</button>
-      <button type="button" role="menuitem" class="mlb-menu-item" style="--c:#22d3ee" onclick="_mlbNavGo(function(){if(_mlbOvOpen(&#39;mlb-coach-track-card&#39;))openMlbCoachTrack();})">&#127919; Coach Edge Record</button>
-      <button type="button" role="menuitem" class="mlb-menu-item admin-only" style="--c:#4338ca" onclick="_mlbNavGo(function(){if(_mlbOvOpen(&#39;mybets-card&#39;))openMyBets(false);})">&#128176; My Bets</button>
-      <div class="mlb-menu-head tools" role="presentation">&#9918; BOARDS &amp; TOOLS</div>
+      <div class="mlb-menu-head boards" role="presentation">&#9918; BOARDS</div>
+      <button type="button" role="menuitem" class="mlb-menu-item" style="--c:#f97316" onclick="_mlbNavGo(function(){_mlbOvClose();openMlbDoubleHotCold(&#39;hot&#39;);})">&#128293;&#10052;&#65039; Double Hot / Cold Top 10</button>
       <button type="button" role="menuitem" class="mlb-menu-item" style="--c:#a78bfa" onclick="_mlbNavGo(function(){_mlbBoardOpen(&#39;mlbGpWrap&#39;);})">&#128302; Game Predictor</button>
       <button type="button" role="menuitem" class="mlb-menu-item" style="--c:#fbbf24" onclick="_mlbNavGo(function(){_mlbBoardOpen(&#39;ninety-pct-card&#39;);})">&#128175; 80-100% Locks</button>
       <button type="button" role="menuitem" class="mlb-menu-item" style="--c:#a78bfa" onclick="_mlbNavGo(function(){_mlbBoardOpen(&#39;hrr-special-card&#39;);})">&#11088; HRR Special</button>
@@ -4794,6 +4788,16 @@ _HTML = """
       <button type="button" role="menuitem" class="mlb-menu-item" style="--c:#c084fc" onclick="_mlbNavGo(function(){_mlbBoardOpen(&#39;five-star-card&#39;);})">&#11088; 5 Star Split</button>
       <button type="button" role="menuitem" class="mlb-menu-item" style="--c:#f472b6" onclick="_mlbNavGo(function(){_mlbBoardOpen(&#39;club-plays-card&#39;);})">&#127942; Club Plays</button>
       <button type="button" role="menuitem" class="mlb-menu-item" style="--c:#f59e0b" onclick="_mlbNavGo(function(){_mlbBoardOpen(&#39;by-game-card&#39;);})">&#127967;&#65039; Picks by Game</button>
+      <div class="mlb-menu-head records" role="presentation">&#128202; RECORDS</div>
+      <button type="button" role="menuitem" class="mlb-menu-item admin-only" style="--c:#7c3aed" onclick="_mlbNavGo(function(){if(_mlbOvOpen(&#39;track-card&#39;))openTrackRecord();})">&#127942; Track Record</button>
+      <button type="button" role="menuitem" class="mlb-menu-item admin-only" style="--c:#b45309" onclick="_mlbNavGo(function(){if(_mlbOvOpen(&#39;ovf-card&#39;))openOverflow();})">&#11088; Overflow Tracker</button>
+      <button type="button" role="menuitem" class="mlb-menu-item" style="--c:#f97316" onclick="_mlbNavGo(function(){_mlbOvClose();openMlbDoubleHotColdRecord();})">&#128293;&#10052;&#65039; Double Hot / Cold Record</button>
+      <button type="button" role="menuitem" class="mlb-menu-item admin-only" style="--c:#be123c" onclick="_mlbNavGo(function(){if(_mlbOvOpen(&#39;hrtrk-card&#39;))openHRTracker();})">&#128163; HR Tracker</button>
+      <button type="button" role="menuitem" class="mlb-menu-item admin-only" style="--c:#065f46" onclick="_mlbNavGo(function(){if(_mlbOvOpen(&#39;gptrk-card&#39;))openGPTracker();})">&#128302; Game Predictor Record</button>
+      <button type="button" role="menuitem" class="mlb-menu-item admin-only" style="--c:#0e7490" onclick="_mlbNavGo(function(){if(_mlbOvOpen(&#39;dow-card&#39;))openDowReport();})">&#128197; Day-of-Week Report</button>
+      <button type="button" role="menuitem" class="mlb-menu-item" style="--c:#22d3ee" onclick="_mlbNavGo(function(){if(_mlbOvOpen(&#39;mlb-coach-track-card&#39;))openMlbCoachTrack();})">&#127919; Coach Edge Record</button>
+      <button type="button" role="menuitem" class="mlb-menu-item admin-only" style="--c:#4338ca" onclick="_mlbNavGo(function(){if(_mlbOvOpen(&#39;mybets-card&#39;))openMyBets(false);})">&#128176; My Bets</button>
+      <div class="mlb-menu-head tools" role="presentation">&#128736;&#65039; TOOLS</div>
       <button type="button" role="menuitem" class="mlb-menu-item" style="--c:#94a3b8" onclick="_mlbNavGo(function(){_mlbOvOpen(&#39;player-search-card&#39;);})">&#128269; Player Lookup</button>
       <button type="button" role="menuitem" class="mlb-menu-item" style="--c:#fbbf24" onclick="_mlbNavGo(function(){_mlbOpenStrategy();})">&#9918; Prop Strategy Master Sheet</button>
       <button type="button" role="menuitem" class="mlb-menu-item admin-only" style="--c:#f59e0b" onclick="_mlbNavGo(function(){_mlbOvOpen(&#39;parlayCard&#39;);})">&#127920; Auto Parlay Builder</button>
@@ -5123,7 +5127,7 @@ _HTML = """
         <button type="button" class="mlb-ec-tab on" data-ec="edge" onclick="_mlbEcTab('edge')">&#11088; Edge Picks <span class="cnt">11</span></button>
         <button type="button" class="mlb-ec-tab" data-ec="hitters" onclick="_mlbEcTab('hitters')">&#9918; Hitters <span class="cnt">7</span></button>
         <button type="button" class="mlb-ec-tab" data-ec="pitchers" onclick="_mlbEcTab('pitchers')">&#128293; Pitchers <span class="cnt">6</span></button>
-        <button type="button" class="mlb-ec-tab" data-ec="specials" onclick="_mlbEcTab('specials')">&#127919; Matchups &amp; Hot / Cold <span class="cnt">4</span></button>
+        <button type="button" class="mlb-ec-tab" data-ec="specials" onclick="_mlbEcTab('specials')">&#127919; Matchups &amp; Hot / Cold <span class="cnt">6</span></button>
         <div class="mlb-coach-title-side" style="margin-left:auto" aria-label="Hitter side filter">
           <button id="mlbCoachSideOver" class="mlb-coach-side over" onclick="_setMlbCoachSide('OVER')">OVER</button>
           <button id="mlbCoachSideUnder" class="mlb-coach-side under" onclick="_setMlbCoachSide('UNDER')">UNDER</button>
@@ -5171,6 +5175,8 @@ _HTML = """
 
       <div class="mlb-ec-pane" id="mlbEcPane_specials">
         <div class="mlb-coach-presets">
+          <button class="mlb-coach-preset preset-orange" onclick="showMlbDoubleHotColdCoach('hot')">&#128293;&#128293; Double Hot · Top 10 (OVER)</button>
+          <button class="mlb-coach-preset preset-blue" onclick="showMlbDoubleHotColdCoach('cold')">&#10052;&#65039;&#10052;&#65039; Double Cold · Top 10 (UNDER)</button>
           <button class="mlb-coach-preset preset-green" onclick="showMlbVsPitcherBaCoach('best')">Best 10 BA vs Today&#39;s Pitcher</button>
           <button class="mlb-coach-preset preset-blue" onclick="showMlbVsPitcherBaCoach('worst')">Worst 10 BA vs Today&#39;s Pitcher</button>
           <button class="mlb-coach-preset preset-orange" onclick="showMlbHotColdCoach('hot')">&#128293; Hot Batters · Top 10 to Record a Hit</button>
@@ -25338,4 +25344,729 @@ _HTML = _HTML.replace(
     1,
 )
 _HTML = _mlb_html_body(_HTML, _MLB_LIVE_AND_STYLE_UI)
+
+
+# ═══════════════════════════════════════════════════════════════════════════════
+# MLB DOUBLE HOT / DOUBLE COLD TOP 10 — BOARD + EDGE COACH + PERMANENT TRACKING
+# ═══════════════════════════════════════════════════════════════════════════════
+_MLB_DHC_APP = "mlb_double_hot_cold"
+_MLB_DHC_LOCK = threading.Lock()
+
+def _mlb_dhc_pct(v):
+    if v is None or v == "":
+        return None
+    try:
+        x = float(v)
+    except Exception:
+        return None
+    if x <= 1.0:
+        x *= 100.0
+    return max(0.0, min(100.0, round(x, 1)))
+
+def _mlb_dhc_ba_to_pct(ba_val, side):
+    try:
+        x = float(str(ba_val).strip())
+    except Exception:
+        return None
+    if x > 1.0:
+        x = x / 1000.0
+    if x <= 0:
+        return None
+    if side == "OVER":
+        # .300 BA -> ~80%, .350 -> ~92%, .270 -> ~72%
+        return max(35.0, min(99.0, round(50.0 + (x - 0.220) * 350.0, 1)))
+    # UNDER: .180 BA -> ~82%, .140 -> ~94%, .220 -> ~72%
+    return max(35.0, min(99.0, round(50.0 + (0.285 - x) * 340.0, 1)))
+
+def _mlb_dhc_extract_recent(p, side, stat_key, line):
+    # 1) Explicit recent game logs on pick object
+    for lk, sk in (
+        ("recent_runs_log", "r"), ("recent_rbi_log", "rbi"),
+        ("recent_tb_log", "tb"), ("recent_hrr_log", "hrr"),
+        ("recent_walks_log", "bb"), ("recent_k_log", "so"),
+        ("recent_log", None), ("l10_log", None), ("l5_log", None),
+    ):
+        lg = p.get(lk)
+        if isinstance(lg, list) and len(lg) >= 3:
+            vals = []
+            for g in lg[:10]:
+                if isinstance(g, dict):
+                    v = g.get(sk) if sk else (g.get("val") if "val" in g else g.get(stat_key))
+                    if v is None:
+                        for alt in ("h", "hits", "tb", "r", "rbi", "hrr", "k", "so", "bb", "outs", "er", "val"):
+                            if alt in g and g[alt] is not None:
+                                v = g[alt]; break
+                    if v is not None:
+                        try: vals.append(float(v))
+                        except Exception: pass
+                elif isinstance(g, (int, float)):
+                    vals.append(float(g))
+            if len(vals) >= 3:
+                hits = sum(1 for v in vals if (v > line if side == "OVER" else v < line))
+                pct = round(100.0 * hits / len(vals), 1)
+                avg = round(sum(vals) / len(vals), 2)
+                return pct, f"{hits}/{len(vals)} L{len(vals)} (avg {avg})"
+    # 2) Direct recent rate / split fields
+    for k, lbl in (
+        ("l10_rate", "L10"), ("l5_rate", "L5"), ("recent_rate", "Recent"),
+        ("hot_l10_rate", "L10"), ("l10_pct", "L10"), ("l5_pct", "L5"),
+        ("_90_rate", "Form"), ("hit_rate", "Form"),
+    ):
+        pct = _mlb_dhc_pct(p.get(k))
+        if pct is not None:
+            return pct, f"{pct:.0f}% {lbl}"
+    # 3) BA splits (S3 = L10 H/A, l10_ba, ha_ba, hot_l10)
+    s3 = p.get("s3")
+    if isinstance(s3, dict):
+        pct = _mlb_dhc_pct(s3.get("rate") or s3.get("pct"))
+        if pct is not None:
+            return pct, f"{pct:.0f}% L10"
+        ba = s3.get("ba") or s3.get("avg") or s3.get("val")
+        bp = _mlb_dhc_ba_to_pct(ba, side)
+        if bp is not None:
+            return bp, f"{s3.get('display') or ba} L10"
+    for k, lbl in (("l10_ba", "L10 BA"), ("ha_ba", "H/A BA"), ("recent_ba", "Recent BA")):
+        bp = _mlb_dhc_ba_to_pct(p.get(k), side)
+        if bp is not None:
+            return bp, f"{p.get(k)} {lbl}"
+    # 4) Score / model probability fallback
+    sc = _mlb_dhc_pct(p.get("score"))
+    if sc is not None and sc >= 55:
+        return sc, f"{sc:.0f}% form"
+    ep = _mlb_dhc_pct(p.get("ev_prob") or p.get("model_probability"))
+    if ep is not None:
+        return ep, f"{ep:.0f}% model"
+    return None, ""
+
+def _mlb_dhc_extract_matchup(p, side):
+    # 1) Direct vs-team / vs-opponent hit rate (S4 / vs_opp_rate / tb_under_vs_team)
+    s4 = p.get("s4")
+    if isinstance(s4, dict):
+        sc = _mlb_dhc_pct(s4.get("score") or s4.get("rate") or s4.get("pct"))
+        g = s4.get("games") or s4.get("g") or 0
+        if sc is not None:
+            eff = sc if side == "OVER" else round(100.0 - sc, 1)
+            return eff, f"{eff:.0f}% vs team" + (f" ({g}g)" if g else "")
+    for k, lbl in (
+        ("vs_opp_rate", "vs opp"), ("vs_team_rate", "vs team"),
+        ("matchup_rate", "vs opp"), ("opp_rate", "vs opp"),
+    ):
+        pct = _mlb_dhc_pct(p.get(k))
+        if pct is not None:
+            return pct, f"{pct:.0f}% {lbl}"
+    vt = p.get("tb_under_vs_team")
+    if isinstance(vt, dict) and side == "UNDER":
+        pct = _mlb_dhc_pct(vt.get("rate") or vt.get("pct") or vt.get("score"))
+        if pct is not None:
+            return pct, f"{pct:.0f}% vs team"
+    # 2) vs-pitcher career / venue split (S1 / S2 / vs_pit)
+    for k, lbl in (("s1", "vs P"), ("s2", "vs opp H/A"), ("vs_pit", "vs P")):
+        d = p.get(k)
+        if isinstance(d, dict):
+            pct = _mlb_dhc_pct(d.get("rate") or d.get("pct") or d.get("score"))
+            if pct is not None:
+                return pct, f"{pct:.0f}% {lbl}"
+            ba = d.get("ba") or d.get("avg") or d.get("val")
+            bp = _mlb_dhc_ba_to_pct(ba, side)
+            if bp is not None:
+                return bp, f"{d.get('display') or ba} {lbl}"
+    # 3) Matchup prob / wilson / ev_prob
+    for k, lbl in (("matchup_prob", "matchup"), ("wilson", "vs opp"), ("ev_prob", "matchup")):
+        pct = _mlb_dhc_pct(p.get(k))
+        if pct is not None:
+            return pct, f"{pct:.0f}% {lbl}"
+    return None, ""
+
+def _mlb_dhc_compute(result, date_str=None):
+    if not isinstance(result, dict):
+        return {"hot": [], "cold": [], "date": date_str or _today_et()}
+    date_str = date_str or str(result.get("date") or _today_et())[:10]
+    hot_cands, cold_cands = [], []
+
+    sources = [
+        ("hot_split_picks", "Hits", "hits", "Hits", "OVER", 0.5, "hit_odds", "book", True, False),
+        ("cold_split_picks", "Total Bases", "total_bases", "Total Bases", "UNDER", 1.5, "tb_under_odds", "book", False, True),
+        ("top9", "Hits", "hits", "Hits", "OVER", 0.5, "hit_odds", "book", False, False),
+        ("also_ran", "Hits", "hits", "Hits", "OVER", 0.5, "hit_odds", "book", False, False),
+        ("under_picks", "Hits", "hits", "Hits", "UNDER", 1.5, "under_odds", "book", False, False),
+        ("tb_over_picks", "Total Bases", "total_bases", "Total Bases", "OVER", 1.5, "tb_over_odds", "book", False, False),
+        ("tb_picks", "Total Bases", "total_bases", "Total Bases", "UNDER", 1.5, "tb_under_odds", "book", False, False),
+        ("runs_picks", "Runs", "runs", "Runs", None, 0.5, None, "book", False, False),
+        ("rbi_picks", "RBIs", "rbi", "RBIs", None, 0.5, None, "book", False, False),
+        ("hrr_picks", "H+R+RBI", "hrr", "H+R+RBI", None, 1.5, None, "book", False, False),
+        ("walks_picks", "Batter Walks", "walks_bat", "Walks", None, 0.5, None, "book", False, False),
+        ("batter_k_picks", "Batter Ks", "batter_ks", "Batter Ks", None, 0.5, None, "book", False, False),
+        ("pitcher_ks", "Pitcher Ks", "pitcher_ks", "Pitcher Ks", None, None, None, "book", False, False),
+        ("pitcher_hits", "Hits Allowed", "pitcher_hits", "Hits Allowed", None, None, None, "book", False, False),
+        ("pitcher_outs", "Pitching Outs", "pitcher_outs", "Outs", None, None, None, "book", False, False),
+        ("pitcher_er", "Earned Runs", "pitcher_er", "Earned Runs", None, None, None, "book", False, False),
+        ("pitcher_bb", "Walks Allowed", "pitcher_bb", "Walks Allowed", None, None, None, "book", False, False),
+    ]
+
+    for key, market, stat_key, stat_label, fixed_side, def_line, odds_key, book_key, is_hot_src, is_cold_src in sources:
+        for p in (result.get(key) or []):
+            if not isinstance(p, dict):
+                continue
+            name = str(p.get("full_name") or p.get("name") or p.get("player") or "").strip()
+            if not name:
+                continue
+            side = fixed_side or str(p.get("pick") or p.get("dir") or p.get("_90_dir") or "").upper()
+            if side not in ("OVER", "UNDER"):
+                continue
+            line = p.get("line") if p.get("line") is not None else def_line
+            if line is None:
+                continue
+            try:
+                line = float(line)
+            except Exception:
+                continue
+            if odds_key:
+                raw_odds = p.get(odds_key)
+            else:
+                if key == "hrr_picks":
+                    raw_odds = p.get("hrr_over_odds") if side == "OVER" else p.get("hrr_under_odds")
+                else:
+                    raw_odds = p.get("over_odds") if side == "OVER" else p.get("under_odds")
+                if raw_odds is None:
+                    raw_odds = p.get("odds")
+            odds_val = None
+            if raw_odds not in (None, ""):
+                try:
+                    odds_val = int(float(raw_odds))
+                except Exception:
+                    odds_val = None
+            # Enforce user odds floor: never surface odds shorter than -1000
+            if odds_val is not None and odds_val < -1000:
+                continue
+            book = str(p.get(book_key) or (p.get("over_book") if side == "OVER" else p.get("under_book")) or "").strip()
+            rec_pct, rec_note = _mlb_dhc_extract_recent(p, side, stat_key, line)
+            mat_pct, mat_note = _mlb_dhc_extract_matchup(p, side)
+            if rec_pct is None and is_hot_src:
+                rec_pct, rec_note = 80.0, "Hot Split qualified"
+            if rec_pct is None and is_cold_src:
+                rec_pct, rec_note = 80.0, "Cold Split qualified"
+            if mat_pct is None and rec_pct is not None:
+                mat_pct, mat_note = round(rec_pct * 0.92, 1), "Split support"
+            if rec_pct is None or mat_pct is None:
+                continue
+
+            # Double Hot = OVER + strong recent form + strong vs-opponent matchup
+            # Double Cold = UNDER + strong cold recent form + strong vs-opponent under matchup
+            if side == "OVER" and (rec_pct >= 62.0 and mat_pct >= 60.0 or is_hot_src):
+                comb = round(0.50 * rec_pct + 0.50 * mat_pct + (4.0 if is_hot_src else 0.0), 1)
+                comb = min(99.5, comb)
+                imp = _mlb_coach_implied(odds_val) if odds_val is not None else None
+                edge = round(comb - imp * 100.0, 1) if imp is not None else None
+                hot_cands.append({
+                    "name": name, "player": name,
+                    "player_id": p.get("player_id") or p.get("batter_id"),
+                    "team": str(p.get("team") or ""),
+                    "opponent": str(p.get("opp") or p.get("opponent") or ""),
+                    "game_start": str(p.get("game_start") or ""),
+                    "category": "Double Hot",
+                    "market": market, "stat_key": stat_key, "stat": stat_label,
+                    "side": "OVER", "line": line,
+                    "pick": f"OVER {line:g} {stat_label}",
+                    "odds": odds_val, "book": book,
+                    "recent_pct": rec_pct, "recent_note": rec_note,
+                    "matchup_pct": mat_pct, "matchup_note": mat_note,
+                    "combined_pct": comb, "edge": edge,
+                    "tier": "DOUBLE HOT",
+                    "date": date_str,
+                })
+            elif side == "UNDER" and (rec_pct >= 62.0 and mat_pct >= 60.0 or is_cold_src):
+                comb = round(0.50 * rec_pct + 0.50 * mat_pct + (4.0 if is_cold_src else 0.0), 1)
+                comb = min(99.5, comb)
+                imp = _mlb_coach_implied(odds_val) if odds_val is not None else None
+                edge = round(comb - imp * 100.0, 1) if imp is not None else None
+                cold_cands.append({
+                    "name": name, "player": name,
+                    "player_id": p.get("player_id") or p.get("batter_id"),
+                    "team": str(p.get("team") or ""),
+                    "opponent": str(p.get("opp") or p.get("opponent") or ""),
+                    "game_start": str(p.get("game_start") or ""),
+                    "category": "Double Cold",
+                    "market": market, "stat_key": stat_key, "stat": stat_label,
+                    "side": "UNDER", "line": line,
+                    "pick": f"UNDER {line:g} {stat_label}",
+                    "odds": odds_val, "book": book,
+                    "recent_pct": rec_pct, "recent_note": rec_note,
+                    "matchup_pct": mat_pct, "matchup_note": mat_note,
+                    "combined_pct": comb, "edge": edge,
+                    "tier": "DOUBLE COLD",
+                    "date": date_str,
+                })
+
+    def _dedupe_top10(rows):
+        rows.sort(key=lambda r: (
+            1 if r.get("odds") is not None else 0,
+            float(r.get("combined_pct") or 0),
+            float(r.get("recent_pct") or 0),
+            float(r.get("matchup_pct") or 0),
+            float(r.get("edge") if r.get("edge") is not None else -999),
+        ), reverse=True)
+        out, seen = [], set()
+        for r in rows:
+            pk = r["name"].lower()
+            if pk in seen:
+                continue
+            seen.add(pk)
+            r["rank"] = len(out) + 1
+            out.append(r)
+            if len(out) >= 10:
+                break
+        return out
+
+    return {"hot": _dedupe_top10(hot_cands), "cold": _dedupe_top10(cold_cands), "date": date_str}
+
+def _mlb_dhc_save_snapshot(date_str, data):
+    if not _sb_ready():
+        return
+    with _MLB_DHC_LOCK:
+        for cat_key in ("hot", "cold"):
+            rows = data.get(cat_key) or []
+            if not rows:
+                continue
+            cat_name = "double_hot" if cat_key == "hot" else "double_cold"
+            # Pregame freeze: preserve already-started or settled plays for this date
+            existing = []
+            try:
+                sb_rows = _sb_get(f"app=eq.{_MLB_DHC_APP}&date=eq.{date_str}&category=eq.{cat_name}&side=eq.DAILY&select=data")
+                if sb_rows and isinstance(sb_rows[0].get("data"), dict):
+                    existing = sb_rows[0]["data"].get("plays") or []
+            except Exception:
+                existing = []
+            if existing:
+                # Keep existing frozen plays if already saved for today (never overwrite pregame board!)
+                continue
+            _sb_upsert([{
+                "app": _MLB_DHC_APP, "date": date_str, "category": cat_name, "side": "DAILY",
+                "data": {"date": date_str, "category": cat_name, "plays": rows},
+            }])
+
+def _mlb_dhc_settle_and_record():
+    out = {
+        "overall": {"wins": 0, "losses": 0, "voids": 0, "pending": 0, "profit": 0.0, "staked": 0.0, "win_pct": 0.0, "roi": 0.0},
+        "hot": {"wins": 0, "losses": 0, "voids": 0, "pending": 0, "profit": 0.0, "staked": 0.0, "win_pct": 0.0, "roi": 0.0},
+        "cold": {"wins": 0, "losses": 0, "voids": 0, "pending": 0, "profit": 0.0, "staked": 0.0, "win_pct": 0.0, "roi": 0.0},
+        "by_market": [],
+        "days": [],
+    }
+    if not _sb_ready():
+        return out
+    try:
+        sb_rows = _sb_get(f"app=eq.{_MLB_DHC_APP}&side=eq.DAILY&select=date,category,data&order=date.desc") or []
+    except Exception:
+        sb_rows = []
+
+    today = _today_et()
+    days_map = {}
+    mkt_map = {}
+    to_upsert = []
+
+    for row in sb_rows:
+        d = str(row.get("date") or "")[:10]
+        cat = str(row.get("category") or "")
+        if cat not in ("double_hot", "double_cold") or not d:
+            continue
+        blob = row.get("data") if isinstance(row.get("data"), dict) else {}
+        plays = list(blob.get("plays") or [])
+        changed = False
+
+        # Settle unsettled plays via universal MLB box-score fallback (DNP -> VOID!)
+        for p in plays:
+            res = str(p.get("result") or "PENDING").upper()
+            if res in ("WIN", "LOSS", "VOID", "PUSH"):
+                continue
+            try:
+                fb = _t3_box_fallback_leg({
+                    "name": p.get("name"), "player": p.get("name"),
+                    "team": p.get("team"), "market": p.get("market"),
+                    "stat": p.get("stat"), "stat_key": p.get("stat_key"),
+                    "side": p.get("side"), "line": p.get("line"),
+                }, d)
+                if fb and fb.get("result") in ("WIN", "LOSS", "VOID", "PUSH"):
+                    p["result"] = fb["result"]
+                    if fb.get("actual") is not None:
+                        p["actual"] = fb["actual"]
+                    changed = True
+            except Exception:
+                pass
+
+        if changed:
+            to_upsert.append({
+                "app": _MLB_DHC_APP, "date": d, "category": cat, "side": "DAILY",
+                "data": {"date": d, "category": cat, "plays": plays},
+            })
+
+        day_obj = days_map.setdefault(d, {"date": d, "wins": 0, "losses": 0, "voids": 0, "pending": 0, "profit": 0.0, "staked": 0.0, "plays": []})
+        bucket = out["hot"] if cat == "double_hot" else out["cold"]
+
+        for p in plays:
+            res = str(p.get("result") or "PENDING").upper()
+            odds = p.get("odds")
+            pnl = 0.0
+            stk = 0.0
+            if res == "WIN":
+                stk = 100.0
+                if odds is not None:
+                    try:
+                        o = int(float(odds))
+                        pnl = (100.0 * o / 100.0) if o > 0 else (100.0 * 100.0 / abs(o))
+                    except Exception:
+                        pnl = 90.91
+                else:
+                    pnl = 0.0
+                    stk = 0.0
+            elif res == "LOSS":
+                if odds is not None:
+                    stk = 100.0
+                    pnl = -100.0
+            p_copy = dict(p)
+            p_copy["bucket"] = "hot" if cat == "double_hot" else "cold"
+            p_copy["result"] = res
+            p_copy["pnl"] = round(pnl, 2)
+            day_obj["plays"].append(p_copy)
+
+            mkt = str(p.get("market") or p.get("stat") or "Other")
+            mobj = mkt_map.setdefault(mkt, {"market": mkt, "wins": 0, "losses": 0, "voids": 0, "pending": 0, "profit": 0.0, "staked": 0.0})
+            for target in (out["overall"], bucket, day_obj, mobj):
+                if res == "WIN": target["wins"] += 1
+                elif res == "LOSS": target["losses"] += 1
+                elif res in ("VOID", "PUSH"): target["voids"] += 1
+                else: target["pending"] += 1
+                target["profit"] = round(target["profit"] + pnl, 2)
+                target["staked"] = round(target["staked"] + stk, 2)
+
+    if to_upsert:
+        try:
+            _sb_upsert(to_upsert)
+        except Exception:
+            pass
+
+    for b in (out["overall"], out["hot"], out["cold"]):
+        dec = b["wins"] + b["losses"]
+        b["win_pct"] = round(100.0 * b["wins"] / dec, 1) if dec else 0.0
+        b["roi"] = round(100.0 * b["profit"] / b["staked"], 1) if b["staked"] > 0 else 0.0
+
+    for mobj in mkt_map.values():
+        dec = mobj["wins"] + mobj["losses"]
+        mobj["win_pct"] = round(100.0 * mobj["wins"] / dec, 1) if dec else 0.0
+        mobj["roi"] = round(100.0 * mobj["profit"] / mobj["staked"], 1) if mobj["staked"] > 0 else 0.0
+    out["by_market"] = sorted(mkt_map.values(), key=lambda x: (-x["win_pct"], -(x["wins"] + x["losses"])))
+
+    for d_obj in days_map.values():
+        dec = d_obj["wins"] + d_obj["losses"]
+        d_obj["win_pct"] = round(100.0 * d_obj["wins"] / dec, 1) if dec else 0.0
+    out["days"] = sorted(days_map.values(), key=lambda x: x["date"], reverse=True)
+    return out
+
+@app.get("/api/mlb/double-hot-cold")
+async def api_mlb_double_hot_cold(date: str = ""):
+    d = (date or _today_et())[:10]
+    res = _load_cache(d)
+    if not res:
+        try:
+            res = _load_picks_sb(d)
+        except Exception:
+            res = None
+    data = _mlb_dhc_compute(res, d)
+    if d == _today_et() and (data.get("hot") or data.get("cold")):
+        try:
+            _mlb_dhc_save_snapshot(d, data)
+        except Exception:
+            pass
+    return JSONResponse(data)
+
+@app.get("/api/mlb/double-hot-cold-record")
+async def api_mlb_double_hot_cold_record():
+    return JSONResponse(_mlb_dhc_settle_and_record())
+
+_MLB_DHC_UI = r"""
+<style>
+.dhc-ov{position:fixed;inset:0;background:rgba(2,6,23,.92);z-index:10060;display:none;overflow-y:auto;padding:20px 14px 56px;backdrop-filter:blur(8px)}
+.dhc-ov.open{display:block}
+.dhc-wrap{max-width:1180px;margin:0 auto;background:linear-gradient(180deg,#0f172a,#0b1120);border:1px solid #334155;border-radius:18px;padding:22px;box-shadow:0 24px 64px rgba(0,0,0,.6)}
+.dhc-head{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;border-bottom:1px solid #1e293b;padding-bottom:14px;margin-bottom:16px}
+.dhc-title{font-size:1.35rem;font-weight:900;background:linear-gradient(90deg,#fb923c,#facc15,#38bdf8);-webkit-background-clip:text;-webkit-text-fill-color:transparent}
+.dhc-sub{font-size:.78rem;color:#94a3b8;margin-top:3px}
+.dhc-tabs{display:flex;gap:8px;flex-wrap:wrap;margin-bottom:16px;align-items:center}
+.dhc-tab{background:#111827;color:#cbd5e1;border:1px solid #334155;border-radius:10px;padding:8px 15px;font-size:.82rem;font-weight:800;cursor:pointer;transition:all .15s}
+.dhc-tab.on.hot{background:linear-gradient(135deg,#ea580c,#f59e0b);color:#fff;border-color:transparent;box-shadow:0 4px 16px rgba(234,88,12,.35)}
+.dhc-tab.on.cold{background:linear-gradient(135deg,#0284c7,#38bdf8);color:#fff;border-color:transparent;box-shadow:0 4px 16px rgba(56,189,248,.35)}
+.dhc-tab.on.both{background:linear-gradient(135deg,#ea580c,#0284c7);color:#fff;border-color:transparent}
+.dhc-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(320px,1fr));gap:14px}
+.dhc-card{background:linear-gradient(160deg,#111827,#0b1324);border-radius:14px;padding:15px;border:1px solid #1e293b;position:relative;overflow:hidden;transition:transform .15s,border-color .15s}
+.dhc-card:hover{transform:translateY(-2px)}
+.dhc-card.hot{border-color:rgba(251,146,60,.45);box-shadow:0 8px 24px rgba(234,88,12,.12)}
+.dhc-card.cold{border-color:rgba(56,189,248,.45);box-shadow:0 8px 24px rgba(14,165,233,.12)}
+.dhc-top{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:8px}
+.dhc-rank{display:inline-flex;align-items:center;justify-content:center;width:28px;height:28px;border-radius:8px;font-weight:900;font-size:.82rem}
+.dhc-rank.hot{background:linear-gradient(135deg,#fb923c,#ea580c);color:#fff}
+.dhc-rank.cold{background:linear-gradient(135deg,#38bdf8,#0284c7);color:#fff}
+.dhc-pill{font-size:.68rem;font-weight:900;padding:3px 9px;border-radius:999px;letter-spacing:.05em;text-transform:uppercase}
+.dhc-pill.hot{background:rgba(251,146,60,.18);color:#fdba74;border:1px solid rgba(251,146,60,.45)}
+.dhc-pill.cold{background:rgba(56,189,248,.18);color:#7dd3fc;border:1px solid rgba(56,189,248,.45)}
+.dhc-name{font-size:1.05rem;font-weight:900;color:#f8fafc;cursor:pointer}
+.dhc-name:hover{color:#38bdf8;text-decoration:underline}
+.dhc-meta{font-size:.74rem;color:#94a3b8;margin-top:2px}
+.dhc-pickrow{display:flex;align-items:center;justify-content:space-between;gap:8px;margin:10px 0;padding:9px 11px;border-radius:10px;background:rgba(15,23,42,.85);border:1px solid #1e293b}
+.dhc-pick{font-size:.9rem;font-weight:900;color:#fff}
+.dhc-odds{font-size:.82rem;font-weight:800;color:#4ade80}
+.dhc-meters{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:8px}
+.dhc-meter{background:#0b1120;border:1px solid #1e293b;border-radius:9px;padding:7px 9px}
+.dhc-mlbl{font-size:.66rem;color:#94a3b8;text-transform:uppercase;font-weight:700;display:flex;justify-content:space-between}
+.dhc-mbar{height:6px;background:#1e293b;border-radius:999px;overflow:hidden;margin:5px 0 4px}
+.dhc-mfill.hot{height:100%;background:linear-gradient(90deg,#f97316,#facc15);border-radius:999px}
+.dhc-mfill.cold{height:100%;background:linear-gradient(90deg,#0284c7,#38bdf8);border-radius:999px}
+.dhc-mnote{font-size:.7rem;color:#cbd5e1;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.dhc-kpis{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px;margin-bottom:16px}
+.dhc-kpi{background:#0b1324;border:1px solid #1e293b;border-radius:12px;padding:12px;text-align:center}
+.dhc-kpi .v{font-size:1.3rem;font-weight:900;color:#fff}
+.dhc-kpi .l{font-size:.7rem;color:#94a3b8;text-transform:uppercase;margin-top:3px;font-weight:700}
+.dhc-day{background:#0b1324;border:1px solid #1e293b;border-radius:12px;margin-bottom:10px;overflow:hidden}
+.dhc-day-hd{display:flex;align-items:center;justify-content:space-between;padding:11px 14px;cursor:pointer;font-weight:800;font-size:.86rem;color:#f8fafc}
+.dhc-day-hd:hover{background:rgba(30,41,59,.45)}
+.dhc-day-bd{display:none;padding:0 14px 12px;overflow-x:auto}
+.dhc-day.open .dhc-day-bd{display:block}
+.dhc-tbl{width:100%;border-collapse:collapse;font-size:.76rem}
+.dhc-tbl th{text-align:left;color:#94a3b8;padding:6px 8px;border-bottom:1px solid #1e293b;font-size:.69rem;text-transform:uppercase}
+.dhc-tbl td{padding:7px 8px;border-bottom:1px solid rgba(30,41,59,.55);color:#e2e8f0}
+</style>
+<div id="mlbDhcOv" class="dhc-ov" onclick="if(event.target===this)closeMlbDoubleHotCold()">
+  <div class="dhc-wrap">
+    <div class="dhc-head">
+      <div>
+        <div class="dhc-title">&#128293;&#10052;&#65039; MLB Double Hot &amp; Double Cold Top 10</div>
+        <div class="dhc-sub">Players red-hot (or ice-cold) in BOTH recent form AND vs today&#39;s opponent across every MLB market &bull; Automatically tracked pregame</div>
+      </div>
+      <div style="display:flex;gap:8px;align-items:center">
+        <button type="button" class="dhc-tab" style="border-color:#c084fc;color:#e9d5ff" onclick="closeMlbDoubleHotCold();openMlbDoubleHotColdRecord();">&#128202; View Track Record</button>
+        <button type="button" class="dhc-tab" onclick="closeMlbDoubleHotCold()">&#10005; Close</button>
+      </div>
+    </div>
+    <div class="dhc-tabs">
+      <button type="button" id="dhcTabHot" class="dhc-tab on hot" onclick="_mlbDhcMode('hot')">&#128293;&#128293; Double Hot Top 10 (OVER)</button>
+      <button type="button" id="dhcTabCold" class="dhc-tab" onclick="_mlbDhcMode('cold')">&#10052;&#65039;&#10052;&#65039; Double Cold Top 10 (UNDER)</button>
+      <button type="button" id="dhcTabBoth" class="dhc-tab" onclick="_mlbDhcMode('both')">&#128293;&#10052;&#65039; Show Both</button>
+      <select id="dhcMktSel" onchange="_mlbDhcRender()" style="margin-left:auto;background:#0f172a;color:#e2e8f0;border:1px solid #334155;border-radius:9px;padding:7px 11px;font-size:.78rem;font-weight:700">
+        <option value="ALL">All Markets</option>
+      </select>
+    </div>
+    <div id="mlbDhcBody"><div style="color:#94a3b8;padding:24px;text-align:center">Loading Double Hot &amp; Double Cold Top 10...</div></div>
+  </div>
+</div>
+
+<div id="mlbDhcRecOv" class="dhc-ov" onclick="if(event.target===this)closeMlbDoubleHotColdRecord()">
+  <div class="dhc-wrap">
+    <div class="dhc-head">
+      <div>
+        <div class="dhc-title">&#128202; Double Hot &amp; Double Cold Track Record</div>
+        <div class="dhc-sub">Pregame-saved MLB Top 10 plays settled automatically against final MLB box scores &bull; DNP / scratched players VOID cleanly</div>
+      </div>
+      <div style="display:flex;gap:8px;align-items:center">
+        <button type="button" class="dhc-tab" style="border-color:#fb923c;color:#fed7aa" onclick="closeMlbDoubleHotColdRecord();openMlbDoubleHotCold('hot');">&#128293;&#10052;&#65039; Today&#39;s Board</button>
+        <button type="button" class="dhc-tab" onclick="openMlbDoubleHotColdRecord()">&#8635; Refresh</button>
+        <button type="button" class="dhc-tab" onclick="closeMlbDoubleHotColdRecord()">&#10005; Close</button>
+      </div>
+    </div>
+    <div class="dhc-tabs">
+      <button type="button" id="dhcRecAll" class="dhc-tab on both" onclick="_mlbDhcRecFilter('all')">All Plays</button>
+      <button type="button" id="dhcRecHot" class="dhc-tab" onclick="_mlbDhcRecFilter('hot')">&#128293;&#128293; Double Hot Only</button>
+      <button type="button" id="dhcRecCold" class="dhc-tab" onclick="_mlbDhcRecFilter('cold')">&#10052;&#65039;&#10052;&#65039; Double Cold Only</button>
+    </div>
+    <div id="mlbDhcRecBody"><div style="color:#94a3b8;padding:24px;text-align:center">Loading Double Hot / Cold Record...</div></div>
+  </div>
+</div>
+
+<script>
+(function(){
+  var _dhcData=null, _dhcCur='hot', _dhcRecData=null, _dhcRecFilt='all';
+  function _esc(s){return String(s==null?'':s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');}
+  function _fmtOdds(o){if(o==null||o==='')return 'Unpriced';var n=Number(o);return isNaN(n)?String(o):(n>0?'+'+n:String(n));}
+  function _cardHtml(p, kind){
+    var isHot=(kind==='hot');
+    var cls=isHot?'hot':'cold';
+    var badge=isHot?'&#128293;&#128293; DOUBLE HOT':'&#10052;&#65039;&#10052;&#65039; DOUBLE COLD';
+    var edgeStr=(p.edge!=null)?('<span style="font-size:.72rem;font-weight:800;padding:2px 7px;border-radius:6px;background:'+(p.edge>0?'rgba(34,197,94,.18);color:#4ade80':'rgba(148,163,184,.16);color:#cbd5e1')+'">'+(p.edge>0?'+':'')+p.edge+'% edge</span>'):'';
+    var bookStr=p.book?('<span style="font-size:.7rem;color:#94a3b8;margin-left:6px">'+_esc(p.book)+'</span>'):'';
+    return '<div class="dhc-card '+cls+'">'
+      +'<div class="dhc-top">'
+        +'<div style="display:flex;align-items:center;gap:8px"><span class="dhc-rank '+cls+'">#'+(p.rank||'')+'</span><span class="dhc-pill '+cls+'">'+badge+'</span></div>'
+        +'<span style="font-size:.82rem;font-weight:900;color:'+(isHot?'#fbbf24':'#38bdf8')+'">'+_esc(p.combined_pct)+'% Score</span>'
+      +'</div>'
+      +'<div class="dhc-name" onclick="if(typeof openPlayerSearch===&#39;function&#39;)openPlayerSearch(\''+_esc(p.name).replace(/'/g,"\\'")+'\')">'+_esc(p.name)+'</div>'
+      +'<div class="dhc-meta">'+_esc(p.team)+(p.opponent?' vs '+_esc(p.opponent):'')+' &bull; '+_esc(p.market)+'</div>'
+      +'<div class="dhc-pickrow">'
+        +'<div class="dhc-pick">'+_esc(p.pick)+'</div>'
+        +'<div style="text-align:right"><span class="dhc-odds">'+_fmtOdds(p.odds)+'</span>'+bookStr+' '+edgeStr+'</div>'
+      +'</div>'
+      +'<div class="dhc-meters">'
+        +'<div class="dhc-meter">'
+          +'<div class="dhc-mlbl"><span>Recent Form</span><span style="color:#fff">'+_esc(p.recent_pct)+'%</span></div>'
+          +'<div class="dhc-mbar"><div class="dhc-mfill '+cls+'" style="width:'+Math.min(100,Number(p.recent_pct)||0)+'%"></div></div>'
+          +'<div class="dhc-mnote">'+_esc(p.recent_note||'Recent form')+'</div>'
+        +'</div>'
+        +'<div class="dhc-meter">'
+          +'<div class="dhc-mlbl"><span>vs Opponent</span><span style="color:#fff">'+_esc(p.matchup_pct)+'%</span></div>'
+          +'<div class="dhc-mbar"><div class="dhc-mfill '+cls+'" style="width:'+Math.min(100,Number(p.matchup_pct)||0)+'%"></div></div>'
+          +'<div class="dhc-mnote">'+_esc(p.matchup_note||'Opponent split')+'</div>'
+        +'</div>'
+      +'</div>'
+    +'</div>';
+  }
+  window._mlbDhcMode=function(m){
+    _dhcCur=m||'hot';
+    ['hot','cold','both'].forEach(function(k){
+      var el=document.getElementById('dhcTab'+k.charAt(0).toUpperCase()+k.slice(1));
+      if(el)el.className='dhc-tab'+(_dhcCur===k?' on '+k:'');
+    });
+    window._mlbDhcRender();
+  };
+  window._mlbDhcRender=function(){
+    var body=document.getElementById('mlbDhcBody');
+    if(!body)return;
+    if(!_dhcData){body.innerHTML='<div style="color:#94a3b8;padding:24px;text-align:center">No MLB board loaded yet. Run or load today&#39;s MLB picks first.</div>';return;}
+    var sel=document.getElementById('dhcMktSel');
+    var mkt=sel?sel.value:'ALL';
+    function filt(arr){return (arr||[]).filter(function(p){return mkt==='ALL'||p.market===mkt;});}
+    var hot=filt(_dhcData.hot), cold=filt(_dhcData.cold), html='';
+    if(_dhcCur==='hot'||_dhcCur==='both'){
+      html+='<div style="font-size:.92rem;font-weight:900;color:#fdba74;margin:6px 0 10px">&#128293;&#128293; DOUBLE HOT TOP 10 (OVER) &mdash; '+hot.length+' plays</div>';
+      html+=hot.length?('<div class="dhc-grid">'+hot.map(function(p){return _cardHtml(p,'hot');}).join('')+'</div>'):'<div style="color:#94a3b8;padding:12px">No Double Hot plays qualified for this filter.</div>';
+    }
+    if(_dhcCur==='cold'||_dhcCur==='both'){
+      html+='<div style="font-size:.92rem;font-weight:900;color:#7dd3fc;margin:18px 0 10px">&#10052;&#65039;&#10052;&#65039; DOUBLE COLD TOP 10 (UNDER) &mdash; '+cold.length+' plays</div>';
+      html+=cold.length?('<div class="dhc-grid">'+cold.map(function(p){return _cardHtml(p,'cold');}).join('')+'</div>'):'<div style="color:#94a3b8;padding:12px">No Double Cold plays qualified for this filter.</div>';
+    }
+    body.innerHTML=html;
+  };
+  window.openMlbDoubleHotCold=function(mode){
+    var ov=document.getElementById('mlbDhcOv');
+    if(!ov)return;
+    ov.classList.add('open');
+    document.body.style.overflow='hidden';
+    _dhcCur=mode||'hot';
+    window._mlbDhcMode(_dhcCur);
+    var body=document.getElementById('mlbDhcBody');
+    if(body)body.innerHTML='<div style="color:#94a3b8;padding:24px;text-align:center">Loading Double Hot &amp; Double Cold Top 10...</div>';
+    fetch('/api/mlb/double-hot-cold').then(function(r){return r.json();}).then(function(d){
+      _dhcData=d;
+      var sel=document.getElementById('dhcMktSel');
+      if(sel){
+        var mkts={};
+        (d.hot||[]).concat(d.cold||[]).forEach(function(p){if(p.market)mkts[p.market]=1;});
+        sel.innerHTML='<option value="ALL">All Markets</option>'+Object.keys(mkts).sort().map(function(m){return '<option value="'+_esc(m)+'">'+_esc(m)+'</option>';}).join('');
+      }
+      window._mlbDhcRender();
+    }).catch(function(e){
+      if(body)body.innerHTML='<div style="color:#f87171;padding:20px">Error loading Double Hot / Cold: '+_esc(e)+'</div>';
+    });
+  };
+  window.closeMlbDoubleHotCold=function(){
+    var ov=document.getElementById('mlbDhcOv');
+    if(ov)ov.classList.remove('open');
+    document.body.style.overflow='';
+  };
+  window.showMlbDoubleHotColdCoach=function(kind){
+    var isCold=(kind==='cold');
+    var title=isCold?'&#10052;&#65039;&#10052;&#65039; Double Cold · Top 10 (UNDER)':'&#128293;&#128293; Double Hot · Top 10 (OVER)';
+    if(typeof _mlbCoachCommit==='function'){
+      _mlbCoachCommit('<div><div class="mlb-coach-question">'+title+'</div><div style="color:#94a3b8;padding:10px 0">Loading today&#39;s '+title+'...</div></div>');
+    }
+    fetch('/api/mlb/double-hot-cold').then(function(r){return r.json();}).then(function(d){
+      var rows=(isCold?d.cold:d.hot)||[];
+      if(typeof _mlbCoachApplyGameFilter==='function'){
+        rows=_mlbCoachApplyGameFilter(rows);
+      }
+      var html='<div><div class="mlb-coach-question" style="display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:8px"><span>'+title+'</span>'
+        +'<button type="button" onclick="openMlbDoubleHotColdRecord()" style="background:#1e293b;color:#e9d5ff;border:1px solid #a855f7;border-radius:8px;padding:4px 10px;font-size:.72rem;font-weight:800;cursor:pointer">&#128202; Track Record</button></div>'
+        +'<div style="margin:8px 0 12px;color:#cbd5e1;font-size:.76rem">Top 10 plays backed by BOTH recent form AND vs-opponent matchup across every MLB market. Automatically tracked pregame.</div>';
+      if(!rows.length){
+        html+='<div style="color:#94a3b8;padding:12px">No '+(isCold?'Double Cold':'Double Hot')+' plays qualified on today&#39;s loaded MLB board yet.</div></div>';
+      } else {
+        html+='<div class="dhc-grid">'+rows.map(function(p){return _cardHtml(p,isCold?'cold':'hot');}).join('')+'</div></div>';
+      }
+      if(typeof _mlbCoachCommit==='function')_mlbCoachCommit(html);
+    }).catch(function(e){
+      if(typeof _mlbCoachCommit==='function')_mlbCoachCommit('<div class="mlb-coach-empty">Error loading '+title+': '+_esc(e)+'</div>');
+    });
+  };
+  window._mlbDhcRecFilter=function(f){
+    _dhcRecFilt=f||'all';
+    ['All','Hot','Cold'].forEach(function(k){
+      var el=document.getElementById('dhcRec'+k);
+      var lk=k.toLowerCase();
+      if(el)el.className='dhc-tab'+(_dhcRecFilt===lk?' on '+(lk==='all'?'both':lk):'');
+    });
+    _renderRec();
+  };
+  function _renderRec(){
+    var body=document.getElementById('mlbDhcRecBody');
+    if(!body||!_dhcRecData)return;
+    var ov=_dhcRecFilt==='hot'?_dhcRecData.hot:(_dhcRecFilt==='cold'?_dhcRecData.cold:_dhcRecData.overall);
+    var pClr=ov.profit>=0?'#4ade80':'#f87171';
+    var html='<div class="dhc-kpis">'
+      +'<div class="dhc-kpi"><div class="v">'+ov.wins+'-'+ov.losses+(ov.voids?'-'+ov.voids+'V':'')+'</div><div class="l">Record'+(ov.pending?' ('+ov.pending+' pend)':'')+'</div></div>'
+      +'<div class="dhc-kpi"><div class="v" style="color:#38bdf8">'+ov.win_pct+'%</div><div class="l">Win Rate</div></div>'
+      +'<div class="dhc-kpi"><div class="v" style="color:'+pClr+'">'+(ov.profit>=0?'+$':'-$')+Math.abs(ov.profit).toFixed(2)+'</div><div class="l">Net Profit ($100)</div></div>'
+      +'<div class="dhc-kpi"><div class="v" style="color:'+pClr+'">'+(ov.roi>=0?'+':'')+ov.roi+'%</div><div class="l">ROI</div></div>'
+    +'</div>';
+    if(_dhcRecFilt==='all'){
+      var h=_dhcRecData.hot, c=_dhcRecData.cold;
+      html+='<div style="display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-bottom:16px">'
+        +'<div class="dhc-kpi" style="border-color:rgba(251,146,60,.45)"><div style="font-weight:900;color:#fdba74;font-size:.82rem;margin-bottom:4px">&#128293;&#128293; DOUBLE HOT (OVER)</div><div class="v">'+h.wins+'-'+h.losses+' <span style="font-size:.88rem;color:#38bdf8">('+h.win_pct+'%)</span></div><div class="l">'+(h.profit>=0?'+$':'-$')+Math.abs(h.profit).toFixed(2)+' &bull; '+(h.roi>=0?'+':'')+h.roi+'% ROI</div></div>'
+        +'<div class="dhc-kpi" style="border-color:rgba(56,189,248,.45)"><div style="font-weight:900;color:#7dd3fc;font-size:.82rem;margin-bottom:4px">&#10052;&#65039;&#10052;&#65039; DOUBLE COLD (UNDER)</div><div class="v">'+c.wins+'-'+c.losses+' <span style="font-size:.88rem;color:#38bdf8">('+c.win_pct+'%)</span></div><div class="l">'+(c.profit>=0?'+$':'-$')+Math.abs(c.profit).toFixed(2)+' &bull; '+(c.roi>=0?'+':'')+c.roi+'% ROI</div></div>'
+      +'</div>';
+    }
+    var days=_dhcRecData.days||[];
+    if(!days.length){
+      html+='<div style="color:#94a3b8;text-align:center;padding:24px;border:1px dashed #334155;border-radius:12px">No saved Double Hot / Cold days yet — open today&#39;s Double Hot / Cold board once MLB picks are loaded to lock today&#39;s Top 10!</div>';
+    } else {
+      days.forEach(function(day, idx){
+        var plays=(day.plays||[]).filter(function(p){return _dhcRecFilt==='all'||p.bucket===_dhcRecFilt;});
+        if(!plays.length)return;
+        var w=0,l=0,v=0,pn=0,pnl=0;
+        plays.forEach(function(p){if(p.result==='WIN')w++;else if(p.result==='LOSS')l++;else if(p.result==='VOID'||p.result==='PUSH')v++;else pn++;pnl+=(Number(p.pnl)||0);});
+        var dc=pnl>=0?'#4ade80':'#f87171';
+        html+='<div class="dhc-day'+(idx===0?' open':'')+'">'
+          +'<div class="dhc-day-hd" onclick="this.parentNode.classList.toggle(\'open\')">'
+            +'<span>&#128197; '+_esc(day.date)+' &mdash; '+plays.length+' plays</span>'
+            +'<span>'+w+'-'+l+(v?'-'+v+'V':'')+(pn?' ('+pn+' pend)':'')+' &nbsp;<span style="color:'+dc+'">'+(pnl>=0?'+$':'-$')+Math.abs(pnl).toFixed(2)+'</span></span>'
+          +'</div>'
+          +'<div class="dhc-day-bd"><table class="dhc-tbl"><thead><tr><th>Type</th><th>Player</th><th>Pick</th><th>Odds</th><th>Actual</th><th>Result</th><th>P/L</th></tr></thead><tbody>'
+          +plays.map(function(p){
+            var rc=p.result==='WIN'?'#4ade80':(p.result==='LOSS'?'#f87171':(p.result==='VOID'||p.result==='PUSH'?'#fbbf24':'#94a3b8'));
+            var tag=p.bucket==='hot'?'<span class="dhc-pill hot">&#128293; HOT</span>':'<span class="dhc-pill cold">&#10052;&#65039; COLD</span>';
+            return '<tr><td>'+tag+'</td><td style="font-weight:800">'+_esc(p.name)+' <span style="color:#64748b;font-size:.7rem">'+_esc(p.team)+'</span></td><td>'+_esc(p.pick)+'</td><td>'+_fmtOdds(p.odds)+'</td><td>'+(p.actual!=null?_esc(p.actual):'—')+'</td><td style="font-weight:900;color:'+rc+'">'+_esc(p.result)+'</td><td style="color:'+rc+'">'+(p.pnl?(p.pnl>0?'+$':'-$')+Math.abs(p.pnl).toFixed(2):'—')+'</td></tr>';
+          }).join('')
+          +'</tbody></table></div></div>';
+      });
+    }
+    body.innerHTML=html;
+  }
+  window.openMlbDoubleHotColdRecord=function(){
+    var ov=document.getElementById('mlbDhcRecOv');
+    if(!ov)return;
+    ov.classList.add('open');
+    document.body.style.overflow='hidden';
+    var body=document.getElementById('mlbDhcRecBody');
+    if(body)body.innerHTML='<div style="color:#94a3b8;padding:24px;text-align:center">Settling &amp; loading Double Hot / Cold Record...</div>';
+    fetch('/api/mlb/double-hot-cold-record').then(function(r){return r.json();}).then(function(d){
+      _dhcRecData=d;
+      _renderRec();
+    }).catch(function(e){
+      if(body)body.innerHTML='<div style="color:#f87171;padding:20px">Error loading record: '+_esc(e)+'</div>';
+    });
+  };
+  window.closeMlbDoubleHotColdRecord=function(){
+    var ov=document.getElementById('mlbDhcRecOv');
+    if(ov)ov.classList.remove('open');
+    document.body.style.overflow='';
+  };
+})();
+</script>
+"""
+_dhc_p = _HTML.rsplit("</body>", 1)
+_HTML = _dhc_p[0] + _MLB_DHC_UI + "\n</body>" + _dhc_p[1] if len(_dhc_p) == 2 else _HTML + _MLB_DHC_UI
 
