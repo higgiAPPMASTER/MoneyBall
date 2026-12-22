@@ -25351,7 +25351,9 @@ _HTML = _mlb_html_body(_HTML, _MLB_LIVE_AND_STYLE_UI)
 # MLB DOUBLE HOT / DOUBLE COLD TOP 10 — BOARD + EDGE COACH + PERMANENT TRACKING
 # ═══════════════════════════════════════════════════════════════════════════════
 _MLB_DHC_APP = "mlb_double_hot_cold"
-_MLB_DHC_LOCK = threading.Lock()
+import threading as _dhc_th
+from fastapi.responses import JSONResponse as _DHC_JR
+_MLB_DHC_LOCK = _dhc_th.Lock()
 
 def _mlb_dhc_pct(v):
     if v is None or v == "":
@@ -25480,8 +25482,8 @@ def _mlb_dhc_extract_matchup(p, side):
 
 def _mlb_dhc_compute(result, date_str=None):
     if not isinstance(result, dict):
-        return {"hot": [], "cold": [], "date": date_str or _today_et()}
-    date_str = date_str or str(result.get("date") or _today_et())[:10]
+        return {"hot": [], "cold": [], "date": date_str or _t3_today()}
+    date_str = date_str or str(result.get("date") or _t3_today())[:10]
     hot_cands, cold_cands = [], []
 
     sources = [
@@ -25621,7 +25623,7 @@ def _mlb_dhc_compute(result, date_str=None):
     return {"hot": _dedupe_top10(hot_cands), "cold": _dedupe_top10(cold_cands), "date": date_str}
 
 def _mlb_dhc_save_snapshot(date_str, data):
-    if not _sb_ready():
+    if not (_SB_URL and _SB_KEY):
         return
     with _MLB_DHC_LOCK:
         for cat_key in ("hot", "cold"):
@@ -25629,21 +25631,24 @@ def _mlb_dhc_save_snapshot(date_str, data):
             if not rows:
                 continue
             cat_name = "double_hot" if cat_key == "hot" else "double_cold"
-            # Pregame freeze: preserve already-started or settled plays for this date
             existing = []
             try:
-                sb_rows = _sb_get(f"app=eq.{_MLB_DHC_APP}&date=eq.{date_str}&category=eq.{cat_name}&side=eq.DAILY&select=data")
-                if sb_rows and isinstance(sb_rows[0].get("data"), dict):
-                    existing = sb_rows[0]["data"].get("plays") or []
+                sb_rows = _sb_get("mpa_track_ledger", {
+                    "app": f"eq.{_MLB_DHC_APP}", "date": f"eq.{date_str}",
+                    "category": f"eq.{cat_name}", "side": "eq.DAILY", "select": "detail",
+                })
+                if sb_rows and isinstance(sb_rows[0].get("detail"), dict):
+                    existing = sb_rows[0]["detail"].get("plays") or []
             except Exception:
                 existing = []
             if existing:
-                # Keep existing frozen plays if already saved for today (never overwrite pregame board!)
                 continue
-            _sb_upsert([{
+            _sb_upsert("mpa_track_ledger", [{
                 "app": _MLB_DHC_APP, "date": date_str, "category": cat_name, "side": "DAILY",
-                "data": {"date": date_str, "category": cat_name, "plays": rows},
-            }])
+                "wins": 0, "losses": 0, "locked": False,
+                "locked_at": _dt.datetime.utcnow().isoformat() + "Z",
+                "detail": {"date": date_str, "category": cat_name, "plays": rows},
+            }], on_conflict="app,date,category,side")
 
 def _mlb_dhc_settle_and_record():
     out = {
@@ -25653,24 +25658,28 @@ def _mlb_dhc_settle_and_record():
         "by_market": [],
         "days": [],
     }
-    if not _sb_ready():
+    if not (_SB_URL and _SB_KEY):
         return out
     try:
-        sb_rows = _sb_get(f"app=eq.{_MLB_DHC_APP}&side=eq.DAILY&select=date,category,data&order=date.desc") or []
+        sb_rows = _sb_get("mpa_track_ledger", {
+            "app": f"eq.{_MLB_DHC_APP}", "side": "eq.DAILY",
+            "select": "date,category,detail", "order": "date.desc",
+        }) or []
     except Exception:
         sb_rows = []
 
-    today = _today_et()
+    today = _t3_today()
     days_map = {}
     mkt_map = {}
     to_upsert = []
+    _dhc_box_fb = {}
 
     for row in sb_rows:
         d = str(row.get("date") or "")[:10]
         cat = str(row.get("category") or "")
         if cat not in ("double_hot", "double_cold") or not d:
             continue
-        blob = row.get("data") if isinstance(row.get("data"), dict) else {}
+        blob = row.get("detail") if isinstance(row.get("detail"), dict) else {}
         plays = list(blob.get("plays") or [])
         changed = False
 
@@ -25680,24 +25689,28 @@ def _mlb_dhc_settle_and_record():
             if res in ("WIN", "LOSS", "VOID", "PUSH"):
                 continue
             try:
-                fb = _t3_box_fallback_leg({
+                fb = _t3_box_fallback_leg(d, {
                     "name": p.get("name"), "player": p.get("name"),
                     "team": p.get("team"), "market": p.get("market"),
                     "stat": p.get("stat"), "stat_key": p.get("stat_key"),
                     "side": p.get("side"), "line": p.get("line"),
-                }, d)
-                if fb and fb.get("result") in ("WIN", "LOSS", "VOID", "PUSH"):
-                    p["result"] = fb["result"]
-                    if fb.get("actual") is not None:
-                        p["actual"] = fb["actual"]
+                }, _dhc_box_fb)
+                if fb and isinstance(fb, (list, tuple)) and fb[0] in ("WIN", "LOSS", "VOID", "PUSH"):
+                    p["result"] = fb[0]
+                    if len(fb) > 1 and fb[1] is not None:
+                        p["actual"] = fb[1]
                     changed = True
             except Exception:
                 pass
 
         if changed:
+            w_cnt = sum(1 for x in plays if str(x.get("result") or "").upper() == "WIN")
+            l_cnt = sum(1 for x in plays if str(x.get("result") or "").upper() == "LOSS")
             to_upsert.append({
                 "app": _MLB_DHC_APP, "date": d, "category": cat, "side": "DAILY",
-                "data": {"date": d, "category": cat, "plays": plays},
+                "wins": w_cnt, "losses": l_cnt, "locked": False,
+                "locked_at": _dt.datetime.utcnow().isoformat() + "Z",
+                "detail": {"date": d, "category": cat, "plays": plays},
             })
 
         day_obj = days_map.setdefault(d, {"date": d, "wins": 0, "losses": 0, "voids": 0, "pending": 0, "profit": 0.0, "staked": 0.0, "plays": []})
@@ -25741,7 +25754,7 @@ def _mlb_dhc_settle_and_record():
 
     if to_upsert:
         try:
-            _sb_upsert(to_upsert)
+            _sb_upsert("mpa_track_ledger", to_upsert, on_conflict="app,date,category,side")
         except Exception:
             pass
 
@@ -25764,24 +25777,29 @@ def _mlb_dhc_settle_and_record():
 
 @app.get("/api/mlb/double-hot-cold")
 async def api_mlb_double_hot_cold(date: str = ""):
-    d = (date or _today_et())[:10]
-    res = _load_cache(d)
+    d = (date or _t3_today())[:10]
+    res = _load_disk_cache(d)
     if not res:
         try:
-            res = _load_picks_sb(d)
+            sb_p = _sb_get("mpa_track_ledger", {
+                "app": "eq.mlb", "date": f"eq.{d}",
+                "category": f"eq.{_PICKS_CAT}", "side": "eq.ALL", "select": "detail",
+            })
+            if sb_p and isinstance(sb_p[0].get("detail"), dict):
+                res = sb_p[0]["detail"]
         except Exception:
             res = None
     data = _mlb_dhc_compute(res, d)
-    if d == _today_et() and (data.get("hot") or data.get("cold")):
+    if d == _t3_today() and (data.get("hot") or data.get("cold")):
         try:
             _mlb_dhc_save_snapshot(d, data)
         except Exception:
             pass
-    return JSONResponse(data)
+    return _DHC_JR(data)
 
 @app.get("/api/mlb/double-hot-cold-record")
 async def api_mlb_double_hot_cold_record():
-    return JSONResponse(_mlb_dhc_settle_and_record())
+    return _DHC_JR(_mlb_dhc_settle_and_record())
 
 _MLB_DHC_UI = r"""
 <style>
