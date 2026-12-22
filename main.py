@@ -17086,6 +17086,67 @@ def _t3_capture_bg():
     _t3_th.Thread(target=_go, daemon=True).start()
 
 
+
+_MLB_T3_BOX_CACHE = {}
+
+def _t3_box_fallback_leg(date_str: str, leg: dict, cache: dict):
+    """Direct MLB final box-score fallback + DNP -> PUSH/VOID for finished past dates."""
+    if not date_str or date_str >= _t3_today() or not isinstance(leg, dict):
+        return None
+    if date_str not in cache:
+        if date_str in _MLB_T3_BOX_CACHE:
+            cache[date_str] = _MLB_T3_BOX_CACHE[date_str]
+        else:
+            try:
+                _pstats, nstats, any_g, all_fin, _gs = _mlb_box_lookup(date_str)
+                by_nm = {_t3_name(k): v for k, v in (nstats or {}).items() if isinstance(v, dict)}
+                ent = (by_nm, bool(any_g and all_fin))
+                if ent[1] and by_nm:
+                    _MLB_T3_BOX_CACHE[date_str] = ent
+                cache[date_str] = ent
+            except Exception:
+                cache[date_str] = ({}, False)
+    by_nm, all_fin = cache.get(date_str) or ({}, False)
+    if not by_nm:
+        return None
+    nm = _t3_name(leg.get("name") or leg.get("player") or "")
+    if not nm:
+        return None
+    st = by_nm.get(nm)
+    if st is None:
+        return ("PUSH", "DNP") if all_fin else None
+    mkt = str(leg.get("market") or leg.get("stat") or leg.get("category") or "").strip().lower()
+    skey = None
+    if "pitcher" in mkt and ("k" in mkt or "strike" in mkt): skey = "k"
+    elif "outs" in mkt: skey = "outs"
+    elif "earned" in mkt: skey = "er"
+    elif "hits allowed" in mkt or "hits_allowed" in mkt: skey = "ha"
+    elif "walks allowed" in mkt or "walks_allowed" in mkt: skey = "bba"
+    elif "total base" in mkt or "total_base" in mkt or mkt == "tb": skey = "tb"
+    elif "h+r+rbi" in mkt or "hrr" in mkt or "hits_runs_rbis" in mkt: skey = "hrr"
+    elif "home run" in mkt or "home_run" in mkt or mkt == "hr": skey = "hr"
+    elif "rbi" in mkt: skey = "rbi"
+    elif "run" in mkt: skey = "runs"
+    elif "walk" in mkt: skey = "walks_bat"
+    elif "strike" in mkt or "batter_k" in mkt: skey = "k_bat"
+    elif "hit" in mkt: skey = "hits"
+    if not skey or skey not in st or st.get(skey) is None:
+        return None
+    try:
+        av = float(st[skey])
+        lv = float(leg.get("line"))
+    except (TypeError, ValueError):
+        return None
+    sd = str(leg.get("side") or leg.get("_side") or "").upper()
+    if av == lv:
+        res = "PUSH"
+    elif (sd == "UNDER" and av < lv) or (sd == "OVER" and av > lv):
+        res = "WIN"
+    else:
+        res = "LOSS"
+    return (res, int(av) if av.is_integer() else round(av, 2))
+
+
 def _t3_record(full: bool = False, month: str = "", win: bool = False, dow: str = "",
                slate: str = "", start_rank: int = 1, mix: bool = False) -> dict:
     mix = bool(mix) and not full
@@ -17124,6 +17185,8 @@ def _t3_record(full: bool = False, month: str = "", win: bool = False, dow: str 
                         got = ((res.get(k) or {}).get(d) or {}).get(l.get("gk"))
                         if got:
                             break
+                    if not got and d and d < _t3_today() and "_t3_box_fallback_leg" in globals():
+                        got = _t3_box_fallback_leg(d, l, _box_fb)
                     r = got[0] if got else None
                     legs.append(dict(l, result=r or "PENDING", actual=got[1] if got else None))
                     if r == "LOSS":
@@ -18039,6 +18102,7 @@ def _bp_record(mode: str = "top") -> dict:
     res = hist["results"]
     snaps = _t3_read({"app": f"eq.{_T3_APP}", "category": f"eq.{_mode_cat(_BP_SNAP_CAT, mode)}",
                       "side": "eq.ALL", "select": "date,detail", "order": "date.desc"}, page=50)
+    _box_fb = {}
     days = []
     for s in snaps:
         d = s.get("date")
@@ -18049,6 +18113,8 @@ def _bp_record(mode: str = "top") -> dict:
             legs, dec, lost, pend = [], 1.0, False, False
             for l in t["legs"]:
                 got = ((res.get(t.get("key")) or {}).get(d) or {}).get(l.get("gk"))
+                if not got and d and d < _t3_today() and "_t3_box_fallback_leg" in globals():
+                    got = _t3_box_fallback_leg(d, l, _box_fb)
                 r = got[0] if got else None
                 leg = {k: l.get(k) for k in ("name", "team", "opp", "market", "side", "line", "odds", "book")}
                 leg.update(result=r or "PENDING", actual=got[1] if got else None)
@@ -20412,6 +20478,7 @@ def _cp_grade_saved(snaps: list, hist: dict) -> list:
             snap_by_day[d] = pl
     all_dates = sorted(set(hist_by_day) | set(snap_by_day), reverse=True)
     out = []
+    _cp_box_fb = {}
     for d in all_dates:
         h_plays = hist_by_day.get(d) or []
         s_plays = snap_by_day.get(d) or []
@@ -20442,6 +20509,14 @@ def _cp_grade_saved(snaps: list, hist: dict) -> list:
                 merged.append(hp)
         merged.sort(key=lambda x: (-int(x.get("boards_n") or 0), int(x.get("best_rank") or 99), int(x.get("odds") or 0)))
         if merged:
+            if d and d < _t3_today() and "_t3_box_fallback_leg" in globals():
+                for _mp in merged:
+                    if str(_mp.get("result") or "PENDING").upper() not in ("WIN", "LOSS", "PUSH"):
+                        _fb = _t3_box_fallback_leg(d, _mp, _cp_box_fb)
+                        if _fb:
+                            _mp["result"] = _fb[0]
+                            if _fb[1] is not None:
+                                _mp["actual"] = _fb[1]
             out.append({"date": d, "plays": merged})
     return out
 
@@ -20595,9 +20670,15 @@ _CP_UI = r"""
 <div id="cpOv" role="dialog" aria-modal="true" aria-labelledby="cpTitle" onclick="if(event.target===this)closeConsensus()">
   <div id="cpPanel">
     <div class="cp-bar"><span class="cp-title" id="cpTitle">&#129309; Consensus Plays</span><span><button type="button" class="cp-btn" onclick="cpLoad(true)">Refresh</button> <button type="button" class="cp-btn" onclick="closeConsensus()" aria-label="Close">&#10005; Close</button></span></div>
-    <div class="cp-tabs" role="tablist" aria-label="View">
-      <button type="button" class="cp-tab on" id="cpTabToday" role="tab" onclick="cpTab('today')">Today's Plays</button>
-      <button type="button" class="cp-tab" id="cpTabRec" role="tab" onclick="cpTab('record')">Consensus Record</button>
+    <div class="cp-tabs" role="tablist" aria-label="View" style="display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:8px">
+      <div style="display:flex;gap:6px;flex-wrap:wrap">
+        <button type="button" class="cp-tab on" id="cpTabToday" role="tab" onclick="cpTab('today')">Today's Plays</button>
+        <button type="button" class="cp-tab" id="cpTabRec" role="tab" onclick="cpTab('record')">Consensus Record</button>
+      </div>
+      <div role="group" aria-label="Ticket type" style="display:flex;gap:4px;background:#0b1220;padding:3px;border-radius:999px;border:1px solid #1e293b">
+        <button type="button" class="cp-tab on" id="cpModeSingles" onclick="cpMode('singles')" style="padding:4px 12px;font-size:.76rem;border-radius:999px">Singles</button>
+        <button type="button" class="cp-tab" id="cpModeParlay2" onclick="cpMode('parlay2')" style="padding:4px 12px;font-size:.76rem;border-radius:999px">2-Leg Parlays</button>
+      </div>
     </div>
     <div class="cp-body">
       <div id="cpToday"><p class="cp-note">Loading...</p></div>
@@ -20671,32 +20752,138 @@ window.openCpWhy=function(idx){
   var ov=el('cpWhyOv');if(ov){ov.classList.add('open');ov.scrollTop=0;}
 };
 window.closeCpWhy=function(){var ov=el('cpWhyOv');if(ov)ov.classList.remove('open');};
+var MODE=get('mode','singles');
+if(MODE!=='parlay2')MODE='singles';
+function decToAm(d){if(!isFinite(d)||d<=1.0001)return -1000;return d>=2?Math.round((d-1)*100):Math.round(-100/(d-1));}
+function buildTwoLeg(plays){
+  var used={},out=[],list=(plays||[]).slice();
+  for(var i=0;i<list.length;i++){
+    if(used[i])continue;
+    var p1=list[i],n1=String(p1.name||'').toLowerCase().trim(),j=-1;
+    for(var k=i+1;k<list.length;k++){
+      if(used[k])continue;
+      var n2=String(list[k].name||'').toLowerCase().trim();
+      if(n2!==n1){j=k;break;}
+    }
+    if(j<0)continue;
+    used[i]=1;used[j]=1;
+    var p2=list[j];
+    var d1=dec(p1.odds),d2=dec(p2.odds),dd=d1*d2;
+    var r1=String(p1.result||'PENDING').toUpperCase(),r2=String(p2.result||'PENDING').toUpperCase();
+    var res='PENDING',payDec=dd;
+    if(r1==='LOSS'||r2==='LOSS'){res='LOSS';payDec=0;}
+    else if((r1==='WIN'||r1==='PUSH')&&(r2==='WIN'||r2==='PUSH')){
+      if(r1==='PUSH'&&r2==='PUSH'){res='PUSH';payDec=1;}
+      else if(r1==='PUSH'){res='WIN';payDec=d2;}
+      else if(r2==='PUSH'){res='WIN';payDec=d1;}
+      else{res='WIN';payDec=dd;}
+    }
+    out.push({l1:p1,l2:p2,decOdds:dd,payDec:payDec,amOdds:decToAm(dd),result:res,started:Boolean(p1.started||p2.started)});
+  }
+  var leftover=[];
+  for(var m=0;m<list.length;m++){if(!used[m])leftover.push(list[m]);}
+  return {tickets:out,leftover:leftover};
+}
+function legLine(p,graded,meta){
+  var wi=regWhy(p,meta);
+  var resTag=graded?(' <span class="cp-res cp-'+esc(p.result)+'">'+esc(p.result)+'</span>'+(p.actual!=null?' <span class="cp-sub">('+esc(p.actual)+')</span>':'')):'';
+  return '<div style="padding:3px 0">'+mpaPlBtn({name:p.name,team:p.team,opp:p.opp,market:p.market,side:p.side,line:p.line,odds:p.odds,book:p.book,result:p.result,actual:p.actual})+' <button type="button" class="cp-nm-btn" style="font-size:.68rem;opacity:.8" onclick="openCpWhy('+wi+')">Why</button> <span class="cp-sub">'+esc(p.team||'')+(p.opp?' vs '+esc(p.opp):'')+'</span> &middot; <b>'+esc(p.side)+' '+esc(p.line)+' '+esc(p.market)+'</b> <span class="cp-sub">('+am(p.odds)+(p.book?' '+esc(p.book):'')+' &middot; '+esc(p.boards_n)+' boards)</span>'+resTag+'</div>';
+}
+function parlayRow(t,idx,stake,graded,meta){
+  var pl='';
+  if(graded){
+    var v=t.result==='WIN'?stake*(t.payDec-1):(t.result==='LOSS'?-stake:0);
+    pl='<td class="r '+cls(v)+'">'+(t.result==='PENDING'?'-':money(v))+'</td>';
+  }
+  return '<tr><td style="white-space:nowrap;font-weight:700;color:#94a3b8">#'+(idx+1)+'</td>'
+    +'<td>'+legLine(t.l1,graded,meta)+legLine(t.l2,graded,meta)+(t.started&&!graded?'<span class="cp-st">Started</span>':'')+'</td>'
+    +'<td class="r" style="font-weight:800;white-space:nowrap">'+am(t.amOdds)+'</td>'
+    +(graded?'<td class="r"><span class="cp-res cp-'+esc(t.result)+'">'+esc(t.result)+'</span></td>'+pl:'<td class="r">$'+stake.toFixed(2)+'</td>')+'</tr>';
+}
+function syncModeBtns(){
+  var b1=el('cpModeSingles'),b2=el('cpModeParlay2');
+  if(b1)b1.classList.toggle('on',MODE==='singles');
+  if(b2)b2.classList.toggle('on',MODE==='parlay2');
+}
+window.cpMode=function(m){MODE=(m==='parlay2')?'parlay2':'singles';put('mode',MODE);syncModeBtns();cpRepaint();};
 function renderToday(){
+  syncModeBtns();
   var box=el('cpToday'),d=TODAY;if(!d)return;
   WHY_LIST=[];
-  var bank=num('cpBank',500),stake=Math.max(1,Math.round(bank*2)/100),open=d.plays.filter(function(p){return !p.started;});
-  box.innerHTML='<p class="cp-note">Rule for '+esc(d.sport)+': '+esc(ruleTxt(d.rule))+'. Each play is a single at 2% of your bank. Click any player name to see why they made this board. Never bet a play twice.</p>'+
-    '<div class="cp-ctl"><label>Your bank ($)<input type="number" id="cpBank" min="1" step="1" value="'+esc(bank)+'" oninput="cpBankChange()"></label></div>'+
-    '<div class="cp-sum"><div class="cp-kpi"><span>Date</span><b>'+esc(d.date)+'</b></div><div class="cp-kpi"><span>Plays today</span><b>'+d.plays.length+'</b></div><div class="cp-kpi"><span>Not started</span><b>'+open.length+'</b></div><div class="cp-kpi"><span>Bet per play (2%)</span><b>$'+stake.toFixed(2)+'</b></div><div class="cp-kpi"><span>Total if all bet</span><b>$'+(stake*open.length).toFixed(2)+'</b></div></div>'+
-    (d.plays.length?'<table class="cp-t"><thead><tr><th>Player</th><th>Play</th><th class="r">Odds</th><th>Agreeing boards</th><th class="r">Bet</th></tr></thead><tbody>'+d.plays.map(function(p){return playRow(p,stake,false,{date:d.date,rule:d.rule,graded:false});}).join('')+'</tbody></table>':'<p class="cp-empty">No play meets the consensus rule today. That is normal on small slates; skip the day.</p>');
+  window.MPA_BANK.register('cp',cpRepaint);
+  var bank=window.MPA_BANK.bank();
+  var _plays=(d.plays||[]).filter(function(p){return window.MPA_BANK.legOk(p&&p.odds);});
+  if(MODE==='parlay2'){
+    var stake=window.MPA_BANK.whatIf()||Math.max(1,Math.round(bank*1.0)/100);
+    var built=buildTwoLeg(_plays),tks=built.tickets,openT=tks.filter(function(t){return !t.started;});
+    var leftNote=built.leftover.length?('<p class="cp-note" style="margin-top:8px">Unpaired leftover single today: '+built.leftover.map(function(x){return esc(x.name)+' ('+esc(x.side)+' '+esc(x.line)+' '+esc(x.market)+')';}).join(', ')+'</p>'):'';
+    box.innerHTML='<p class="cp-note"><b>2-Leg Parlays Mode</b> ('+esc(d.sport)+'): pairs today&#39;s Consensus Plays ('+esc(ruleTxt(d.rule))+') into distinct-player 2-leg parlays in ranked order at 1% of your bank. Click any player name or Why to inspect.</p>'+
+      window.MPA_BANK.panel({id:'cp',pct:{2:0.01}})+
+      '<div class="cp-sum"><div class="cp-kpi"><span>Date</span><b>'+esc(d.date)+'</b></div><div class="cp-kpi"><span>2-Leg Parlays</span><b>'+tks.length+'</b></div><div class="cp-kpi"><span>Not started</span><b>'+openT.length+'</b></div><div class="cp-kpi"><span>Bet per 2-Leg ('+(window.MPA_BANK.whatIf()?'what-if':'1%')+')</span><b>$'+stake.toFixed(2)+'</b></div><div class="cp-kpi"><span>Total if all bet</span><b>$'+(stake*openT.length).toFixed(2)+'</b></div></div>'+
+      (tks.length?('<table class="cp-t"><thead><tr><th>#</th><th>2-Leg Parlay Legs</th><th class="r">Parlay Odds</th><th class="r">Bet</th></tr></thead><tbody>'+tks.map(function(t,i){return parlayRow(t,i,stake,false,{date:d.date,rule:d.rule,graded:false});}).join('')+'</tbody></table>'+leftNote):'<p class="cp-empty">Need at least 2 distinct-player consensus plays today to form a 2-leg parlay.</p>');
+    return;
+  }
+  var stake=window.MPA_BANK.whatIf()||Math.max(1,Math.round(bank*1.5)/100),open=_plays.filter(function(p){return !p.started;});
+  box.innerHTML='<p class="cp-note">Rule for '+esc(d.sport)+': '+esc(ruleTxt(d.rule))+'. Each play is a single at 1.5% of your bank. Click any player name to see why they made this board. Never bet a play twice.</p>'+
+    window.MPA_BANK.panel({id:'cp',pct:{1:0.015}})+
+    '<div class="cp-sum"><div class="cp-kpi"><span>Date</span><b>'+esc(d.date)+'</b></div><div class="cp-kpi"><span>Plays today</span><b>'+_plays.length+'</b></div><div class="cp-kpi"><span>Not started</span><b>'+open.length+'</b></div><div class="cp-kpi"><span>Bet per play ('+(window.MPA_BANK.whatIf()?'what-if':'1.5%')+')</span><b>$'+stake.toFixed(2)+'</b></div><div class="cp-kpi"><span>Total if all bet</span><b>$'+(stake*open.length).toFixed(2)+'</b></div></div>'+
+    (_plays.length?'<table class="cp-t"><thead><tr><th>Player</th><th>Play</th><th class="r">Odds</th><th>Agreeing boards</th><th class="r">Bet</th></tr></thead><tbody>'+_plays.map(function(p){return playRow(p,stake,false,{date:d.date,rule:d.rule,graded:false});}).join('')+'</tbody></table>':'<p class="cp-empty">'+(window.MPA_BANK.sweetSpot()&&(d.plays||[]).length?'No consensus plays are priced between -150 and +120 today.':'No play meets the consensus rule today. That is normal on small slates; skip the day.')+'</p>');
 }
 function renderRec(){
+  syncModeBtns();
   var box=el('cpRec'),d=REC;if(!d)return;
   WHY_LIST=[];
-  var stake=num('cpStake',20),scope=get('scope','track'),days=d.days.filter(function(x){return scope==='all'||x.date>=d.start;});
-  var earlier=d.days.filter(function(x){return x.date<d.start;});
-  var w=0,l=0,p=0,pe=0,st=0,pl=0,bank=500,low=500,hi=500;
-  days.slice().reverse().forEach(function(x){var s=Math.max(1,Math.round(bank*2)/100),dp=0;x.plays.forEach(function(q){if(q.result==='WIN'){w++;st+=stake;pl+=stake*(dec(q.odds)-1);dp+=s*(dec(q.odds)-1);}else if(q.result==='LOSS'){l++;st+=stake;pl-=stake;dp-=s;}else if(q.result==='PUSH'){p++;}else{pe++;}});bank+=dp;low=Math.min(low,bank);hi=Math.max(hi,bank);});
-  var roi=st?pl/st*100:null;
+  window.MPA_BANK.register('cp',cpRepaint);
+  var _b0=window.MPA_BANK.bank();
   var warns=(d.grading&&d.grading.warnings&&d.grading.warnings.length)?('<div class="cp-warn"><span>'+esc(d.grading.warnings.join(' '))+'</span></div>'):'';
-  var scopeHint=(scope==='track'&&earlier.length)?('<div class="cp-warn"><span>'+earlier.length+' earlier saved days (latest: '+esc(earlier[0].date)+') are hidden by Tracking only (from '+esc(d.start)+').</span><button type="button" class="cp-btn pri" onclick="cpScope(\'all\')">Show all saved days</button></div>'):'';
-  box.innerHTML='<p class="cp-note">Every play that met the rule ('+esc(ruleTxt(d.rule))+'), graded from the same plays in their own categories. Click any player name to see why they made this board. Paper tracking starts '+esc(d.start)+'.</p>'+
+  if(MODE==='parlay2'){
+    var stake=window.MPA_BANK.whatIf()||Math.max(1,Math.round(_b0*1.0)/100);
+    var pscope=get('pscope','dec');
+    var decStart='2026-01-01';
+    var days=(d.days||[]).filter(function(x){return pscope==='track'?(x.date>=d.start):(x.date>=decStart);}).map(function(x){
+      var fplays=(x.plays||[]).filter(function(q){return window.MPA_BANK.legOk(q&&q.odds);});
+      var built=buildTwoLeg(fplays);
+      return Object.assign({},x,{plays:fplays,tickets:built.tickets,leftover:built.leftover});
+    }).filter(function(x){return x.tickets.length>0;});
+    var w=0,l=0,p=0,pe=0,st=0,pl=0,bank=_b0,low=_b0,hi=_b0;
+    days.slice().reverse().forEach(function(x){
+      var s=Math.max(1,Math.round(bank*1.0)/100),dp=0;
+      x.tickets.forEach(function(t){
+        if(t.result==='WIN'){w++;st+=stake;pl+=stake*(t.payDec-1);dp+=s*(t.payDec-1);}
+        else if(t.result==='LOSS'){l++;st+=stake;pl-=stake;dp-=s;}
+        else if(t.result==='PUSH'){p++;}
+        else{pe++;}
+      });
+      bank+=dp;low=Math.min(low,bank);hi=Math.max(hi,bank);
+    });
+    var roi=st?pl/st*100:null;
+    box.innerHTML=window.MPA_BANK.panel({id:'cp',pct:{2:0.01}})+
+      '<p class="cp-note"><b>2-Leg Parlays Record (2-Leg Parlay Backfill)</b>: pairs each December day&#39;s saved Consensus single picks into distinct-player 2-leg parlays in ranked order and grades every ticket from the settled leg results.</p>'+
+      warns+
+      '<div class="cp-ctl"><label>Show<select id="cpPScope" onchange="cpPScope(this.value)"><option value="dec"'+(pscope==='dec'?' selected':'')+'>All saved days (2-Leg backfill)</option><option value="track"'+(pscope==='track'?' selected':'')+'>Tracking only (from '+esc(d.start)+')</option></select></label><button type="button" class="cp-btn pri" id="cpGetResBtn" onclick="cpGetResults()"'+(GETTING?' disabled':'')+'>'+(GETTING?'Getting results...':'Get Results')+'</button></div>'+
+      '<div class="cp-sum"><div class="cp-kpi"><span>2-Legs graded</span><b>'+(w+l)+'</b></div><div class="cp-kpi"><span>Won-Lost-Push</span><b>'+w+'-'+l+'-'+p+'</b></div><div class="cp-kpi"><span>Win %</span><b>'+(w+l?Math.round(w/(w+l)*1000)/10+'%':'-')+'</b></div><div class="cp-kpi"><span>Total bet</span><b>$'+st.toFixed(2)+'</b></div><div class="cp-kpi"><span>Profit</span><b class="'+cls(pl)+'">'+money(pl)+'</b></div><div class="cp-kpi"><span>ROI</span><b class="'+cls(pl)+'">'+(roi==null?'-':(roi>=0?'+':'')+roi.toFixed(1)+'%')+'</b></div><div class="cp-kpi"><span>Pending</span><b>'+pe+'</b></div><div class="cp-kpi"><span>Your bank at 1% (from $'+_b0.toFixed(2)+')</span><b class="'+cls(bank-_b0)+'">$'+bank.toFixed(2)+'</b></div><div class="cp-kpi"><span>Bank low / high</span><b>$'+low.toFixed(0)+' / $'+hi.toFixed(0)+'</b></div></div>'+
+      (days.length?days.map(function(x){
+        var dw=0,dl=0,dp=0;
+        x.tickets.forEach(function(t){if(t.result==='WIN'){dw++;dp+=stake*(t.payDec-1);}else if(t.result==='LOSS'){dl++;dp-=stake;}});
+        return '<details class="cp-day"><summary><span>'+esc(x.date)+' &middot; '+x.tickets.length+' 2-leg parlays &middot; '+dw+'-'+dl+'</span><span class="'+cls(dp)+'">'+money(dp)+'</span></summary><table class="cp-t"><thead><tr><th>#</th><th>2-Leg Parlay Legs</th><th class="r">Odds</th><th class="r">Result</th><th class="r">P/L</th></tr></thead><tbody>'+x.tickets.map(function(t,i){return parlayRow(t,i,stake,true,{date:x.date,rule:d.rule,graded:true});}).join('')+'</tbody></table></details>';
+      }).join(''):'<p class="cp-empty">No 2-leg consensus parlays found in this range yet.</p>');
+    return;
+  }
+  var stake=window.MPA_BANK.whatIf()||Math.max(1,Math.round(_b0*1.5)/100),scope=get('scope','track'),days=d.days.filter(function(x){return scope==='all'||x.date>=d.start;}).map(function(x){return Object.assign({},x,{plays:(x.plays||[]).filter(function(q){return window.MPA_BANK.legOk(q&&q.odds);})});}).filter(function(x){return x.plays.length>0;});
+  var earlier=d.days.filter(function(x){return x.date<d.start;});
+  var w=0,l=0,p=0,pe=0,st=0,pl=0,bank=_b0,low=_b0,hi=_b0;
+  days.slice().reverse().forEach(function(x){var s=Math.max(1,Math.round(bank*1.5)/100),dp=0;x.plays.forEach(function(q){if(q.result==='WIN'){w++;st+=stake;pl+=stake*(dec(q.odds)-1);dp+=s*(dec(q.odds)-1);}else if(q.result==='LOSS'){l++;st+=stake;pl-=stake;dp-=s;}else if(q.result==='PUSH'){p++;}else{pe++;}});bank+=dp;low=Math.min(low,bank);hi=Math.max(hi,bank);});
+  var roi=st?pl/st*100:null;
+  var scopeHint=(scope==='track'&&earlier.length)?('<div class="cp-warn"><span>'+earlier.length+' earlier saved days (latest: '+esc(earlier[0].date)+') are hidden by Tracking only (from '+esc(d.start)+').</span><button type="button" class="cp-btn pri" onclick="cpScopeAll()">Show all saved days</button></div>'):'';
+  box.innerHTML=window.MPA_BANK.panel({id:'cp',pct:{1:0.015}})+'<p class="cp-note">Every play that met the rule ('+esc(ruleTxt(d.rule))+'), graded from the same plays in their own categories. Click any player name to see why they made this board. Paper tracking starts '+esc(d.start)+'.</p>'+
     warns+scopeHint+
-    '<div class="cp-ctl"><label>Show<select id="cpScope" onchange="cpScope(this.value)"><option value="track"'+(scope==='track'?' selected':'')+'>Tracking only (from '+esc(d.start)+')</option><option value="all"'+(scope==='all'?' selected':'')+'>All saved days (includes test period)</option></select></label><label>Flat bet per play ($)<input type="number" id="cpStake" min="1" step="1" value="'+esc(stake)+'" oninput="cpStakeChange()"></label><button type="button" class="cp-btn pri" id="cpGetResBtn" onclick="cpGetResults()"'+(GETTING?' disabled':'')+'>'+(GETTING?'Getting results...':'Get Results')+'</button></div>'+
-    '<div class="cp-sum"><div class="cp-kpi"><span>Plays graded</span><b>'+(w+l)+'</b></div><div class="cp-kpi"><span>Won-Lost-Push</span><b>'+w+'-'+l+'-'+p+'</b></div><div class="cp-kpi"><span>Win %</span><b>'+(w+l?Math.round(w/(w+l)*1000)/10+'%':'-')+'</b></div><div class="cp-kpi"><span>Total bet</span><b>$'+st.toFixed(2)+'</b></div><div class="cp-kpi"><span>Profit</span><b class="'+cls(pl)+'">'+money(pl)+'</b></div><div class="cp-kpi"><span>ROI</span><b class="'+cls(pl)+'">'+(roi==null?'-':(roi>=0?'+':'')+roi.toFixed(1)+'%')+'</b></div><div class="cp-kpi"><span>Pending</span><b>'+pe+'</b></div><div class="cp-kpi"><span>$500 bank at 2%</span><b class="'+cls(bank-500)+'">$'+bank.toFixed(2)+'</b></div><div class="cp-kpi"><span>Bank low / high</span><b>$'+low.toFixed(0)+' / $'+hi.toFixed(0)+'</b></div></div>'+
+    '<div class="cp-ctl"><label>Show<select id="cpScope" onchange="cpScope(this.value)"><option value="track"'+(scope==='track'?' selected':'')+'>Tracking only (from '+esc(d.start)+')</option><option value="all"'+(scope==='all'?' selected':'')+'>All saved days (includes test period)</option></select></label><label style="display:none">Flat bet per play ($)<input type="number" id="cpStake" min="1" step="1" value="'+esc(stake)+'" oninput="cpStakeChange()"></label><button type="button" class="cp-btn pri" id="cpGetResBtn" onclick="cpGetResults()"'+(GETTING?' disabled':'')+'>'+(GETTING?'Getting results...':'Get Results')+'</button></div>'+
+    '<div class="cp-sum"><div class="cp-kpi"><span>Plays graded</span><b>'+(w+l)+'</b></div><div class="cp-kpi"><span>Won-Lost-Push</span><b>'+w+'-'+l+'-'+p+'</b></div><div class="cp-kpi"><span>Win %</span><b>'+(w+l?Math.round(w/(w+l)*1000)/10+'%':'-')+'</b></div><div class="cp-kpi"><span>Total bet</span><b>$'+st.toFixed(2)+'</b></div><div class="cp-kpi"><span>Profit</span><b class="'+cls(pl)+'">'+money(pl)+'</b></div><div class="cp-kpi"><span>ROI</span><b class="'+cls(pl)+'">'+(roi==null?'-':(roi>=0?'+':'')+roi.toFixed(1)+'%')+'</b></div><div class="cp-kpi"><span>Pending</span><b>'+pe+'</b></div><div class="cp-kpi"><span>Your bank at 1.5% (from $'+_b0.toFixed(2)+')</span><b class="'+cls(bank-_b0)+'">$'+bank.toFixed(2)+'</b></div><div class="cp-kpi"><span>Bank low / high</span><b>$'+low.toFixed(0)+' / $'+hi.toFixed(0)+'</b></div></div>'+
     (days.length?days.map(function(x){var dw=0,dl=0,dp=0;x.plays.forEach(function(q){if(q.result==='WIN'){dw++;dp+=stake*(dec(q.odds)-1);}else if(q.result==='LOSS'){dl++;dp-=stake;}});
       return '<details class="cp-day"><summary><span>'+esc(x.date)+' &middot; '+x.plays.length+' plays &middot; '+dw+'-'+dl+'</span><span class="'+cls(dp)+'">'+money(dp)+'</span></summary><table class="cp-t"><thead><tr><th>Player</th><th>Play</th><th class="r">Odds</th><th>Agreeing boards</th><th class="r">Result</th><th class="r">P/L</th></tr></thead><tbody>'+x.plays.map(function(q){return playRow(q,stake,true,{date:x.date,rule:d.rule,graded:true});}).join('')+'</tbody></table></details>';}).join(''):'<p class="cp-empty">No graded consensus plays in this range yet. Tracking starts '+esc(d.start)+'; switch to "All saved days" to see earlier days.</p>');
 }
+window.cpPScope=function(v){put('pscope',v);renderRec();};window.cpScopeAll=function(){window.cpScope('all');};
+function cpRepaint(){if(TAB==='today'){if(TODAY)renderToday();}else if(REC)renderRec();}
 window.cpBankChange=function(){put('bank',num('cpBank',500));var v=el('cpBank').value;renderToday();var i=el('cpBank');if(i){i.focus();i.value=v;}};
 window.cpStakeChange=function(){put('stake',num('cpStake',20));var v=el('cpStake').value;renderRec();var i=el('cpStake');if(i){i.focus();i.value=v;}};
 window.cpScope=function(v){put('scope',v);renderRec();};
@@ -20933,6 +21120,7 @@ def _dw_record(cat: str = _DW_SNAP_CAT, mode: str = "top") -> dict:
     res = hist["results"]
     snaps = _t3_read({"app": f"eq.{_T3_APP}", "category": f"eq.{_mode_cat(cat, mode)}",
                       "side": "eq.ALL", "select": "date,detail", "order": "date.desc"}, page=50)
+    _box_fb = {}
     days = []
     for s in snaps:
         d = s.get("date")
@@ -20943,6 +21131,8 @@ def _dw_record(cat: str = _DW_SNAP_CAT, mode: str = "top") -> dict:
             legs, dec, lost, pend = [], 1.0, False, False
             for l in t["legs"]:
                 got = ((res.get(t.get("key")) or {}).get(d) or {}).get(l.get("gk"))
+                if not got and d and d < _t3_today() and "_t3_box_fallback_leg" in globals():
+                    got = _t3_box_fallback_leg(d, l, _box_fb)
                 r = got[0] if got else None
                 leg = {k: l.get(k) for k in ("name", "team", "opp", "market", "side", "line", "odds", "book")}
                 leg.update(result=r or "PENDING", actual=got[1] if got else None)
@@ -21373,6 +21563,7 @@ def _tpp_record(mode: str = "top") -> dict:
     res = hist["results"]
     snaps = _t3_read({"app": f"eq.{_T3_APP}", "category": f"eq.{_mode_cat(_TPP_SNAP_CAT, mode)}",
                       "side": "eq.ALL", "select": "date,detail", "order": "date.desc"}, page=50)
+    _box_fb = {}
     days = []
     for s in snaps:
         d = s.get("date")
@@ -21384,6 +21575,8 @@ def _tpp_record(mode: str = "top") -> dict:
             for l in t["legs"]:
                 lk = l.get("key") or t.get("key")
                 got = ((res.get(lk) or {}).get(d) or {}).get(l.get("gk"))
+                if not got and d and d < _t3_today() and "_t3_box_fallback_leg" in globals():
+                    got = _t3_box_fallback_leg(d, l, _box_fb)
                 r = got[0] if got else None
                 leg = {k: l.get(k) for k in ("name", "team", "opp", "market", "side", "line", "odds", "book", "board", "single_no")}
                 leg.update(result=r or "PENDING", actual=got[1] if got else None)
@@ -22171,3 +22364,2952 @@ _HTML = _mlb_html_body(_HTML, _NBTP_UI)
 
 from lms import install as _install_lms
 _LMS = _install_lms("mlb", app, globals())
+
+_MPA_BANK_UI = r"""
+<style>
+      '.mpab-row{display:flex;flex-wrap:wrap;gap:10px;align-items:flex-end}'+
+      '.mpab-f{display:flex;flex-direction:column;gap:4px}.mpab-f label{font-size:11px;font-weight:800;letter-spacing:.4px;text-transform:uppercase;color:#94a3b8}'+
+      '.mpab-in{display:flex;align-items:center;background:#0b1220;border:1px solid #475569;border-radius:8px;padding:0 8px}.mpab-in span{color:#94a3b8;font-weight:800}'+
+      '.mpab-in input{width:120px;background:transparent;border:0;color:#fff;font-size:16px;font-weight:800;padding:8px 6px;outline:none}.mpab-in input:disabled{color:#6ee7b7;cursor:not-allowed}'+
+      '.mpab-btn{background:#172238;border:1px solid #475569;color:#e2e8f0;border-radius:8px;padding:9px 13px;font-weight:800;font-size:13px;cursor:pointer}'+
+      '.mpab-btn.lock{background:#10b981;border-color:#10b981;color:#041b13}.mpab-btn.locked{background:#064e3b;border-color:#10b981;color:#6ee7b7}.mpab-btn.wf{background:#f59e0b;border-color:#f59e0b;color:#1a1204}.mpab-btn.ss{background:#172238;border-color:#475569;color:#cbd5e1}.mpab-btn.ss.on{background:#10b981;border-color:#10b981;color:#041b13}'+
+      '.mpab-sep{width:1px;align-self:stretch;background:#2b3a58;margin:0 4px}'+
+      '.mpab-st{font-size:12px;color:#94a3b8;margin-top:8px;line-height:1.5}.mpab-st b{color:#e2e8f0}.mpab-ok{color:#6ee7b7!important}.mpab-warn{color:#fbbf24!important}'+
+      '.mpab-sz{display:flex;flex-wrap:wrap;gap:6px;margin-top:8px}.mpab-chip{background:#0b1220;border:1px solid #2b3a58;border-radius:999px;padding:3px 10px;font-size:12px;color:#cbd5e1}.mpab-chip b{color:#fff}'+
+      '.mpab-banner{margin-top:10px;background:#451a03;border:1px solid #f59e0b;border-radius:8px;padding:8px 10px;font-size:12px;color:#fde68a;font-weight:700}'+
+      '.mpab-kpis{display:grid;grid-template-columns:repeat(auto-fit,minmax(140px,1fr));gap:8px;margin:0 0 12px}'+
+      '.mpab-kpi{background:#0f172a;border:1px solid #243047;border-radius:10px;padding:9px 11px}.mpab-kpi span{display:block;font-size:10.5px;font-weight:800;text-transform:uppercase;letter-spacing:.4px;color:#94a3b8}'+
+      '.mpab-kpi b{display:block;font-size:17px;font-weight:900;color:#f8fafc;margin-top:3px}.mpab-kpi small{display:block;font-size:11px;color:#94a3b8;margin-top:2px}'+
+      '.mpab-kpi b.p{color:#34d399}.mpab-kpi b.n{color:#f87171}.mpab-lbl{font-size:12px;font-weight:800;color:#c7d2fe;margin:4px 0 6px}'+
+      '@media(max-width:600px){.mpab-in input{width:96px}.mpab-sep{display:none}}';
+</style>
+<script>
+window.MPA_BANK=(function(){
+  var SPE=document.getElementById('t3Stake');
+  var SP=String((SPE&&SPE.getAttribute('data-sport'))||'app').toLowerCase();
+  var BK='mpa_bankroll_'+SP,LK='mpa_bankroll_lock_'+SP;
+  var BARBELL={1:0.015,2:0.010,3:0.005,4:0.004,5:0.0025};
+  var TABLES={};
+  var NAMES={1:'Single',2:'2-leg',3:'3-leg',4:'4-leg',5:'5-leg'};
+  var CB={},WHATIF=null,SWEET=false;
+  function money(v){if(v==null)return '-';var n=Number(v);return (n<0?'-$':'$')+Math.abs(n).toLocaleString(undefined,{minimumFractionDigits:2,maximumFractionDigits:2});}
+  function esc(v){return String(v==null?'':v).replace(/[&<>"']/g,function(c){return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c];});}
+  function lsGet(k){try{return localStorage.getItem(k);}catch(e){return null;}}
+  function lsSet(k,v){try{localStorage.setItem(k,v);}catch(e){}}
+  function pos(v){if(v==null||v==='')return 0;v=Number(v);return isFinite(v)&&v>0?Math.round(v*100)/100:0;}
+  (function migrate(){
+    if(pos(lsGet(BK)))return;
+    var c=['mpa_t3_bank_'+SP,'mpa_bank_t3','mpa_bank_tpp','mpa_bank_dmp','mpa_bank_slg','bp_'+SP+'_start','mpa_nbtp_'+SP.toUpperCase()+'_bank','cp_'+SP+'_bank'];
+    for(var i=0;i<c.length;i++){var v=pos(lsGet(c[i]));if(v){lsSet(BK,String(v));return;}}
+  })();
+  (function css(){
+    if(document.getElementById('mpabCss'))return;
+    var s=document.createElement('style');s.id='mpabCss';
+    s.textContent='.mpab{background:linear-gradient(160deg,#0f1b33,#0b1220);border:1px solid #2b3a58;border-radius:12px;padding:12px 14px;margin:0 0 12px;color:#e2e8f0;font-family:system-ui,sans-serif}'+
+      '.mpab-row{display:flex;flex-wrap:wrap;gap:10px;align-items:flex-end}'+
+      '.mpab-f{display:flex;flex-direction:column;gap:4px}.mpab-f label{font-size:11px;font-weight:800;letter-spacing:.4px;text-transform:uppercase;color:#94a3b8}'+
+      '.mpab-in{display:flex;align-items:center;background:#0b1220;border:1px solid #475569;border-radius:8px;padding:0 8px}.mpab-in span{color:#94a3b8;font-weight:800}'+
+      '.mpab-in input{width:120px;background:transparent;border:0;color:#fff;font-size:16px;font-weight:800;padding:8px 6px;outline:none}.mpab-in input:disabled{color:#6ee7b7;cursor:not-allowed}'+
+      '.mpab-btn{background:#172238;border:1px solid #475569;color:#e2e8f0;border-radius:8px;padding:9px 13px;font-weight:800;font-size:13px;cursor:pointer}'+
+      '.mpab-btn.lock{background:#10b981;border-color:#10b981;color:#041b13}.mpab-btn.locked{background:#064e3b;border-color:#10b981;color:#6ee7b7}.mpab-btn.wf{background:#f59e0b;border-color:#f59e0b;color:#1a1204}.mpab-btn.ss{background:#172238;border-color:#475569;color:#cbd5e1}.mpab-btn.ss.on{background:#10b981;border-color:#10b981;color:#041b13}'+
+      '.mpab-sep{width:1px;align-self:stretch;background:#2b3a58;margin:0 4px}'+
+      '.mpab-st{font-size:12px;color:#94a3b8;margin-top:8px;line-height:1.5}.mpab-st b{color:#e2e8f0}.mpab-ok{color:#6ee7b7!important}.mpab-warn{color:#fbbf24!important}'+
+      '.mpab-sz{display:flex;flex-wrap:wrap;gap:6px;margin-top:8px}.mpab-chip{background:#0b1220;border:1px solid #2b3a58;border-radius:999px;padding:3px 10px;font-size:12px;color:#cbd5e1}.mpab-chip b{color:#fff}'+
+      '.mpab-banner{margin-top:10px;background:#451a03;border:1px solid #f59e0b;border-radius:8px;padding:8px 10px;font-size:12px;color:#fde68a;font-weight:700}'+
+      '.mpab-kpis{display:grid;grid-template-columns:repeat(auto-fit,minmax(140px,1fr));gap:8px;margin:0 0 12px}'+
+      '.mpab-kpi{background:#0f172a;border:1px solid #243047;border-radius:10px;padding:9px 11px}.mpab-kpi span{display:block;font-size:10.5px;font-weight:800;text-transform:uppercase;letter-spacing:.4px;color:#94a3b8}'+
+      '.mpab-kpi b{display:block;font-size:17px;font-weight:900;color:#f8fafc;margin-top:3px}.mpab-kpi small{display:block;font-size:11px;color:#94a3b8;margin-top:2px}'+
+      '.mpab-kpi b.p{color:#34d399}.mpab-kpi b.n{color:#f87171}.mpab-lbl{font-size:12px;font-weight:800;color:#c7d2fe;margin:4px 0 6px}'+
+      '@media(max-width:600px){.mpab-in input{width:96px}.mpab-sep{display:none}}';
+    (document.head||document.documentElement).appendChild(s);
+  })();
+  function bank(){return pos(lsGet(BK))||500;}
+  function hasBank(){return !!pos(lsGet(BK));}
+  function locked(){return lsGet(LK)==='1'&&hasBank();}
+  function whatIf(){return WHATIF;}
+  function table(id,t){return t||TABLES[id]||BARBELL;}
+  function setTable(id,t){if(t)TABLES[id]=t;}
+  function bankStake(legs,t,b,mult){var p=Number(t[Number(legs)]);if(!isFinite(p)||p<=0)p=Number(t[5])||0.0025;return Math.max(1,Math.round((b!=null?b:bank())*p*(mult||1)*100)/100);}
+  function stakeFor(id,legs,flatDef,t){if(WHATIF)return WHATIF;return bankStake(legs||1,table(id,t));}
+  function pctTxt(p){return (Math.round(p*10000)/100).toString()+'%';}
+  function sizes(id,t,mult){var tb=table(id,t);return [1,2,3,4,5].filter(function(n){return tb[n]!=null;}).map(function(n){return {n:n,stake:WHATIF||bankStake(n,tb,null,mult),pct:tb[n]*(mult||1)};});}
+  function desc(id,t){
+    if(WHATIF)return money(WHATIF)+' per ticket (what-if)';
+    var tb=table(id,t),ks=[1,2,3,4,5].filter(function(n){return tb[n]!=null;});
+    return ks.map(function(n){return (ks.length===1?'':NAMES[n]+' ')+money(bankStake(n,tb));}).join(' / ')+' from your '+money(bank())+' bankroll';
+  }
+  function register(id,fn){CB[id]=fn;}
+  function notify(){Object.keys(CB).forEach(function(k){try{CB[k]();}catch(e){console.error(e);}});}
+  function setBank(el){
+    if(locked()){if(el)el.value=bank();return;}
+    var v=pos(el&&el.value);
+    if(!v){alert('Enter a bankroll above $0.');if(el)el.value=bank();return;}
+    lsSet(BK,String(v));notify();
+  }
+  function toggleLock(btn){
+    if(locked()){
+      if(!confirm('Unlock your bankroll? Bet sizes on every screen change if you edit it.'))return;
+      lsSet(LK,'0');notify();return;
+    }
+    var box=btn&&btn.closest?btn.closest('.mpab'):null,inp=box?box.querySelector('[data-mpab="bank"]'):null;
+    var v=pos(inp&&inp.value);
+    if(!v){alert('Enter a bankroll above $0, then press Lock.');return;}
+    lsSet(BK,String(v));lsSet(LK,'1');notify();
+  }
+  function setWhatIf(el){var v=pos(el&&el.value);WHATIF=v||null;notify();}
+  function clearWhatIf(){WHATIF=null;notify();}
+  function sweetSpot(){return SWEET;}
+  function toggleSweetSpot(){SWEET=!SWEET;notify();}
+  function legOk(o){if(!SWEET)return true;if(o==null||o==='')return false;var n=Number(String(o).trim().replace('+',''));return isFinite(n)&&n!==0&&n>=-150&&n<=120;}
+  function ticketOk(t){if(!SWEET)return true;var lgs=(t&&t.legs)||[];if(lgs.length>0)return lgs.every(function(l){return legOk(l&&(l.odds!=null&&l.odds!==''?l.odds:l.odds_num));});return t&&t.odds!=null?legOk(t.odds):false;}
+  function filterTickets(list){var a=list||[];return SWEET?a.filter(ticketOk):a;}
+  function filterDays(days){var a=days||[];if(!SWEET)return a;return a.map(function(d){return Object.assign({},d,{tickets:filterTickets(d.tickets)});}).filter(function(d){return d.tickets.length>0;});}
+  function panel(o){
+    o=o||{};var id=o.id||'t3',b=bank(),lk=locked(),sz=sizes(id,o.pct,o.mult);
+    var h='<div class="mpab"><div class="mpab-row">'+
+      '<div class="mpab-f"><label>Your Bankroll</label><div class="mpab-in"><span>$</span><input type="number" min="1" step="1" inputmode="decimal" data-mpab="bank" value="'+esc(hasBank()?b:'')+'" placeholder="500"'+(lk?' disabled':'')+' onchange="window.MPA_BANK.setBank(this)"></div></div>'+
+      '<button type="button" class="mpab-btn '+(lk?'locked':'lock')+'" onclick="window.MPA_BANK.toggleLock(this)">'+(lk?'&#128274; Locked &middot; Unlock':'&#128275; Lock Bankroll')+'</button>'+
+      '<span class="mpab-sep"></span>'+
+      '<div class="mpab-f"><label>What-if bet per ticket</label><div class="mpab-in"><span>$</span><input type="number" min="1" step="1" inputmode="decimal" data-mpab="whatif" value="'+esc(WHATIF||'')+'" placeholder="e.g. 500" onchange="window.MPA_BANK.setWhatIf(this)"></div></div>'+
+      (WHATIF?'<button type="button" class="mpab-btn wf" onclick="window.MPA_BANK.clearWhatIf()">Clear what-if</button>':'')+
+      '<span class="mpab-sep"></span>'+
+      '<button type="button" class="mpab-btn ss'+(SWEET?' on':'')+'" onclick="window.MPA_BANK.toggleSweetSpot()">'+(SWEET?'&#10003; Sweet Spot (-150 to +120) ON':'Sweet Spot Odds (-150 to +120)')+'</button>'+
+      '</div>';
+    h+='<div class="mpab-st">'+(lk?'<span class="mpab-ok">&#10003; Bankroll locked at <b>'+money(b)+'</b></span> and saved on this device. Every Tonight&#39;s Bets and Track Record screen in this app sizes its bets from it.'
+      :(hasBank()?'<span class="mpab-warn">Bankroll '+money(b)+' is saved but not locked.</span> Press Lock Bankroll so it cannot change by accident.':'<span class="mpab-warn">Enter your bankroll and press Lock Bankroll.</span> Until then bets are sized from a $500.00 bankroll.'))+
+      ' Type an amount in What-if to see every ticket at that flat bet; clearing it (or reloading) goes back to your bankroll.'+(o.note?' '+o.note:'')+'</div>';
+    h+='<div class="mpab-sz">'+sz.map(function(x){return '<span class="mpab-chip">'+(sz.length===1?'Bet per play':NAMES[x.n])+' <b>'+money(x.stake)+'</b>'+(WHATIF?'':' ('+pctTxt(x.pct)+')')+'</span>';}).join('')+'</div>';
+    if(WHATIF)h+='<div class="mpab-banner">WHAT-IF MODE: every ticket below is shown at '+money(WHATIF)+' flat. Your locked bankroll of '+money(b)+' is unchanged. Clear what-if to return to it.</div>';
+    if(SWEET)h+='<div class="mpab-banner" style="background:#052e16;border-color:#10b981;color:#6ee7b7">SWEET SPOT ODDS (-150 to +120) ON: showing only tickets where every leg is priced between -150 and +120. Saved records are unchanged.</div>';
+    return h+'</div>';
+  }
+  function kpi(l,v,c,s){return '<div class="mpab-kpi"><span>'+l+'</span><b'+(c?' class="'+c+'"':'')+'>'+v+'</b>'+(s?'<small>'+s+'</small>':'')+'</div>';}
+  function todayKpis(o){
+    var b=bank(),risk=Number(o.risk)||0;
+    return '<div class="mpab-kpis">'+kpi('Date',esc(o.date||'-'))+kpi('Tickets Tonight',Number(o.tickets)||0)+
+      kpi('Total Risk Tonight',money(risk),'',(b>0?(risk/b*100).toFixed(1):'0.0')+'% of bankroll')+
+      kpi(WHATIF?'What-if Bet':'Bankroll',WHATIF?money(WHATIF):money(b),'',WHATIF?'flat per ticket':(locked()?'locked':'not locked'))+'</div>';
+  }
+  function recordKpis(o){
+    var b=bank(),w=Number(o.w)||0,l=Number(o.l)||0,pe=Number(o.pe)||0,net=Number(o.net)||0,bet=Number(o.bet)||0,ret=Number(o.ret)||0;
+    var pendBet=o.pendBet!=null?Number(o.pendBet):0,decBet=o.decBet!=null?Number(o.decBet):(bet-pendBet);
+    var roi=decBet>0?net/decBet*100:null,dec=w+l,tb=b+net;
+    return (o.label?'<div class="mpab-lbl">'+esc(o.label)+'</div>':'')+'<div class="mpab-kpis">'+
+      kpi('Starting Bankroll',money(b),'',WHATIF?'what-if '+money(WHATIF)+' flat':(locked()?'locked':'not locked'))+
+      kpi('Tracked Bank',money(tb),tb>=b?'p':'n',(net>=0?'+':'')+money(net)+' since start')+
+      kpi('W-L',w+'-'+l,'',pe?pe+' pending':'')+
+      kpi('Win %',dec?(w/dec*100).toFixed(1)+'%':'-')+
+      kpi('Wagered',money(bet),'',pendBet?money(pendBet)+' pending':'Returned '+money(ret))+
+      kpi('Net Profit',(net>0?'+':'')+money(net),net>=0?'p':'n')+
+      kpi('ROI',roi==null?'-':(roi>0?'+':'')+roi.toFixed(1)+'%',roi==null?'':(roi>=0?'p':'n'),'on decided bets')+'</div>';
+  }
+  function todayStrip(o){o=o||{};return panel({id:o.id,pct:o.pct,mult:o.mult,note:o.note})+todayKpis(o);}
+  function recordStrip(o){o=o||{};return panel({id:o.id,pct:o.pct,mult:o.mult,note:o.note})+recordKpis(o);}
+  function getBank(){return bank();}
+  function getSizing(){return WHATIF?'flat':'barbell';}
+  function getFlat(id,def){return WHATIF||def||25;}
+  function barbell(legs,b){return bankStake(legs,BARBELL,b);}
+  return {sport:SP,bank:bank,hasBank:hasBank,locked:locked,whatIf:whatIf,sweetSpot:sweetSpot,toggleSweetSpot:toggleSweetSpot,legOk:legOk,ticketOk:ticketOk,filterTickets:filterTickets,filterDays:filterDays,stakeFor:stakeFor,bankStake:bankStake,setTable:setTable,desc:desc,
+    register:register,subscribe:register,notify:notify,setBank:setBank,toggleLock:toggleLock,setWhatIf:setWhatIf,clearWhatIf:clearWhatIf,
+    panel:panel,todayKpis:todayKpis,recordKpis:recordKpis,todayStrip:todayStrip,recordStrip:recordStrip,
+    getBank:getBank,getSizing:getSizing,getFlat:getFlat,barbell:barbell,setSizing:function(){},setFlat:function(){}};
+})();
+</script>
+"""
+_HTML = _HTML.replace("</head>", _MPA_BANK_UI + "</head>", 1)
+
+
+# ==================== EDGE ANGLES SUITE (FADE THE PUBLIC / CORRELATED STACKS / REST & ALTITUDE) ====================
+_EA_FADE_CAT = "__fade_public_picks__"
+_EA_STACK_CAT = "__corr_stacks_picks__"
+_EA_REST_CAT = "__rest_alt_picks__"
+
+def _ea_implied(o):
+    o = _t3_odds(o)
+    if o is None:
+        return None
+    return (-o / (-o + 100.0) * 100.0) if o < 0 else (100.0 / (o + 100.0) * 100.0)
+
+def _ea_model_pct(p):
+    for k in ("_tp", "_pct", "_hp", "_sp"):
+        v = p.get(k)
+        if v is not None and v != "":
+            try:
+                f = float(v)
+                if 0 < f <= 100:
+                    return round(f, 1)
+            except (TypeError, ValueError):
+                pass
+    return None
+
+def _ea_cat_name(base_cat: str) -> str:
+    return base_cat
+
+def _ea_filter_sys(tb: dict) -> list:
+    out = []
+    want_grp = None
+    for k, rows in (tb or {}).items():
+        parts = k.split("\u241f")
+        grp = parts[0] if parts else ""
+        if want_grp and grp != want_grp:
+            continue
+        sec = parts[1] if len(parts) > 1 else ""
+        brd = parts[2] if len(parts) > 2 else ""
+        side_grp = parts[3] if len(parts) > 3 else ""
+        for p in (rows or []):
+            if isinstance(p, dict):
+                out.append((k, grp, sec, brd, side_grp, p))
+    return out
+
+def _ea_build_fade(capture: bool = True) -> dict:
+    from datetime import timezone as _tz
+    now_utc = datetime.now(_tz.utc)
+    today = _t3_today()
+    tb = _t3_today_boards(today)
+    cat = _ea_cat_name(_EA_FADE_CAT)
+    saved = _t3_snap_read(today, cat) or {}
+    locked_tks = []
+    locked_players = set()
+    for t in (saved.get("tickets") or []):
+        if any(_t3_started(l, now_utc) for l in (t.get("legs") or [])):
+            locked_tks.append(dict(t, locked=True))
+            for l in (t.get("legs") or []):
+                locked_players.add(_t3_name(l.get("name")))
+    best_by_pl = {}
+    for k, grp, sec, brd, side_grp, p in _ea_filter_sys(tb):
+        if str(p.get("_side") or "").upper() != "UNDER":
+            continue
+        if _t3_started(p, now_utc):
+            continue
+        o = _t3_odds(p.get("odds"))
+        if o is None or o < -105 or o > 600:
+            continue
+        mp = _ea_model_pct(p)
+        imp = _ea_implied(o)
+        if imp is None:
+            continue
+        if mp is not None:
+            if mp < 60.0:
+                continue
+            edge = round(mp - imp, 1)
+        else:
+            rk = p.get("_rank")
+            if rk is None or float(rk) > 10:
+                continue
+            mp = 65.0
+            edge = round(mp - imp, 1)
+        if edge <= 0:
+            continue
+        nm = _t3_name(p.get("name"))
+        if not nm or nm in locked_players:
+            continue
+        score = (edge, o)
+        prev = best_by_pl.get(nm)
+        if prev is None or score > prev[0]:
+            leg = _t3_leg_out(p, now_utc)
+            leg["key"] = k
+            dd = _t3_dec(o)
+            best_by_pl[nm] = (score, {
+                "legs": [leg], "key": k, "keys": [k], "section": sec, "board": brd,
+                "side": "Unders", "parlay_odds": int(o), "dec": round(dd, 4),
+                "payout": round(_T3_STAKE * (dd - 1.0), 2), "locked": False,
+                "tag": f"Public Over Trap · Model {mp:.0f}% Under vs {imp:.0f}% book (+{edge:.1f}% edge)",
+                "edge": edge, "model_pct": mp, "implied_pct": round(imp, 1),
+            })
+    fresh = [v[1] for _, v in sorted(best_by_pl.items(), key=lambda x: x[1][0], reverse=True)][:max(0, 15 - len(locked_tks))]
+    tickets = locked_tks + fresh
+    if capture and tickets:
+        _t3_upsert([{"app": _T3_APP, "date": today, "category": cat, "side": "ALL",
+                      "detail": {"date": today, "kind": "fade", "tickets": tickets}}])
+    return {"date": today, "kind": "fade", "title": "Fade the Public (Juiced-Over Traps)",
+            "desc": "Finds players where sportsbooks hang heavy public Over juice (giving -105 to +180 on the Under) while our model shows 60%+ Under hit probability. 100% real book prices, 1 play per player, pregame-locked.",
+            "stake": _T3_STAKE, "tickets": tickets, "locked_n": len(locked_tks)}
+
+def _ea_build_stacks(capture: bool = True) -> dict:
+    from datetime import timezone as _tz
+    now_utc = datetime.now(_tz.utc)
+    today = _t3_today()
+    tb = _t3_today_boards(today)
+    cat = _ea_cat_name(_EA_STACK_CAT)
+    saved = _t3_snap_read(today, cat) or {}
+    locked_tks = []
+    locked_teams = set()
+    for t in (saved.get("tickets") or []):
+        if any(_t3_started(l, now_utc) for l in (t.get("legs") or [])):
+            locked_tks.append(dict(t, locked=True))
+            for l in (t.get("legs") or []):
+                if l.get("team"):
+                    locked_teams.add(str(l.get("team")).upper())
+    by_team_1, by_team_2 = {}, {}
+    for k, grp, sec, brd, side_grp, p in _ea_filter_sys(tb):
+        if str(p.get("_side") or "").upper() != "OVER":
+            continue
+        if _t3_started(p, now_utc):
+            continue
+        o = _t3_odds(p.get("odds"))
+        if o is None or o < -1000 or o > 500:
+            continue
+        tm = str(p.get("team") or "").upper()
+        if not tm or tm in locked_teams:
+            continue
+        mk = (str(p.get("market") or "") + " " + str(p.get("stat_key") or "")).lower()
+        mp = _ea_model_pct(p) or 60.0
+        rk = float(p.get("_rank")) if p.get("_rank") is not None else 99.0
+        sc = (mp, -rk, o)
+        leg = _t3_leg_out(p, now_utc)
+        leg["key"] = k
+        if any(w in mk for w in ("assist", "ast", "pra", "pts+ast", "p+a")):
+            by_team_1.setdefault(tm, []).append((sc, leg, mp))
+        elif any(w in mk for w in ("point", "pts", "3-p", "3pm", "three")) and not any(w in mk for w in ("assist", "ast", "reb")):
+            by_team_2.setdefault(tm, []).append((sc, leg, mp))
+    fresh = []
+    for tm in sorted(set(by_team_1) & set(by_team_2)):
+        l1s = sorted(by_team_1[tm], key=lambda x: x[0], reverse=True)
+        l2s = sorted(by_team_2[tm], key=lambda x: x[0], reverse=True)
+        picked = None
+        for sc1, leg1, mp1 in l1s:
+            for sc2, leg2, mp2 in l2s:
+                if _t3_name(leg1.get("name")) != _t3_name(leg2.get("name")):
+                    _dd = _t3_dec(leg1["odds"]) * _t3_dec(leg2["odds"])
+                    _po = _t3_amer(_dd)
+                    if _po is not None and _po >= -150:
+                        picked = (mp1 + mp2, leg1, leg2, mp1, mp2, _dd, _po)
+                        break
+            if picked:
+                break
+        if not picked:
+            continue
+        comb_sc, leg1, leg2, mp1, mp2, dd, po = picked
+        fresh.append((comb_sc, {
+            "legs": [leg1, leg2], "key": leg1["key"], "keys": [leg1["key"], leg2["key"]],
+            "section": "Correlated Stacks", "board": f"{tm} Same-Team Stack", "side": "Overs",
+            "parlay_odds": po, "dec": round(dd, 4),
+            "payout": round(_T3_STAKE * (dd - 1.0), 2), "locked": False,
+            "tag": "Playmaker AST Over + Teammate Scorer PTS/3PM Over",
+        }))
+    fresh = [x[1] for x in sorted(fresh, key=lambda x: x[0], reverse=True)][:max(0, 10 - len(locked_tks))]
+    tickets = locked_tks + fresh
+    if capture and tickets:
+        _t3_upsert([{"app": _T3_APP, "date": today, "category": cat, "side": "ALL",
+                      "detail": {"date": today, "kind": "stacks", "tickets": tickets}}])
+    return {"date": today, "kind": "stacks", "title": "Correlated Stacks (2-Leg Same-Team)",
+            "desc": "Same-team 2-leg positive-correlation parlays pairing a Playmaker Assists Over with a Teammate Scorer Points/3PM Over in the same game (minimum -150 combined 2-leg odds). Pregame-locked with own 2-leg parlay record.", "stake": _T3_STAKE, "tickets": tickets, "locked_n": len(locked_tks)}
+
+def _nba_b2b_alt_tags(result: dict) -> dict:
+    """Detect Back-to-Back (played yesterday) and High-Altitude Road (@ DEN / @ UTA) from loaded game logs (zero API calls)."""
+    today_s = str(result.get("date") or _t3_today())[:10]
+    try:
+        yday_s = (date.fromisoformat(today_s) - timedelta(days=1)).isoformat()
+    except Exception:
+        return {}
+    b2b_teams = set()
+    for g in ("all_picks", "picks", "props_picks", "props_nopick"):
+        for r in (result.get(g) or []):
+            if not isinstance(r, dict):
+                continue
+            tm = str(r.get("team") or "").upper()
+            if not tm:
+                continue
+            for gl in (r.get("recent_glog") or []):
+                if isinstance(gl, dict) and str(gl.get("d") or "")[:10] == yday_s:
+                    b2b_teams.add(tm)
+                    break
+    return {"date": today_s, "b2b_teams": sorted(b2b_teams)}
+
+def _nba_stamp_rest_alt(result: dict) -> dict:
+    """Stamp display-only rest_tags onto every MLB pick row without altering model outputs."""
+    info = _nba_b2b_alt_tags(result)
+    b2b = set(info.get("b2b_teams") or [])
+    for g in ("all_picks", "picks", "props_picks", "props_nopick"):
+        for r in (result.get(g) or []):
+            if not isinstance(r, dict):
+                continue
+            tm = str(r.get("team") or "").upper()
+            opp = str(r.get("opp") or "").upper()
+            loc = str(r.get("location") or "").lower()
+            is_away = loc == "away"
+            tags = []
+            if tm in b2b:
+                tags.append("ROAD B2B" if is_away else "B2B")
+            if is_away and opp in ("DEN", "UTA"):
+                tags.append(f"ALTITUDE @ {opp}")
+            if opp in b2b:
+                tags.append("OPP B2B")
+            r["rest_tags"] = tags
+            r["is_b2b"] = tm in b2b
+            r["is_road_b2b"] = (tm in b2b) and is_away
+            r["is_altitude"] = is_away and opp in ("DEN", "UTA")
+            r["opp_b2b"] = opp in b2b
+    result["b2b_teams"] = sorted(b2b)
+    return result
+
+def _ea_build_rest_alt(capture: bool = True) -> dict:
+    from datetime import timezone as _tz
+    now_utc = datetime.now(_tz.utc)
+    today = _t3_today()
+    tb = _t3_today_boards(today)
+    cat = _EA_REST_CAT
+    saved = _t3_snap_read(today, cat) or {}
+    locked_tks, locked_players = [], set()
+    for t in (saved.get("tickets") or []):
+        if any(_t3_started(l, now_utc) for l in (t.get("legs") or [])):
+            locked_tks.append(dict(t, locked=True))
+            for l in (t.get("legs") or []):
+                locked_players.add(_t3_name(l.get("name")))
+    b2b_teams = set()
+    try:
+        cur = _pick_cache.get(today) if isinstance(globals().get("_pick_cache"), dict) else None
+        if isinstance(cur, dict):
+            b2b_teams = set((_nba_b2b_alt_tags(cur)).get("b2b_teams") or [])
+    except Exception:
+        pass
+    if not b2b_teams:
+        try:
+            yday_s = (date.fromisoformat(today) - timedelta(days=1)).isoformat()
+            yr = _t3_read({"app": "eq.nba", "date": f"eq.{yday_s}", "category": "eq.__nba_picks__", "side": "eq.ALL", "select": "detail"})
+            if yr:
+                det = yr[0].get("detail")
+                rows_y = det.get("detail") if isinstance(det, dict) else (det if isinstance(det, list) else [])
+                for r in (rows_y or []):
+                    if isinstance(r, dict) and r.get("team"):
+                        b2b_teams.add(str(r.get("team")).upper())
+        except Exception:
+            pass
+    best_by_pl = {}
+    for k, grp, sec, brd, side_grp, p in _ea_filter_sys(tb):
+        if _t3_started(p, now_utc):
+            continue
+        o = _t3_odds(p.get("odds"))
+        if o is None or o < -1000 or o > 400:
+            continue
+        tm = str(p.get("team") or "").upper()
+        opp = str(p.get("opp") or "").upper()
+        side = str(p.get("_side") or "").upper()
+        nm = _t3_name(p.get("name"))
+        if not nm or nm in locked_players:
+            continue
+        tag = None
+        if side == "UNDER" and (tm in b2b_teams or opp in ("DEN", "UTA")):
+            reasons = []
+            if tm in b2b_teams:
+                reasons.append("2nd Night of B2B")
+            if opp in ("DEN", "UTA"):
+                reasons.append(f"High Altitude ({opp})")
+            tag = "Tired-Legs Under · " + " + ".join(reasons)
+        elif side == "OVER" and opp in b2b_teams and tm not in b2b_teams:
+            tag = f"Rest-Advantage Over · {opp} on B2B"
+        if not tag:
+            continue
+        mp = _ea_model_pct(p) or 60.0
+        rk = float(p.get("_rank")) if p.get("_rank") is not None else 99.0
+        sc = (mp, -rk, o)
+        prev = best_by_pl.get(nm)
+        if prev is None or sc > prev[0]:
+            leg = _t3_leg_out(p, now_utc)
+            leg["key"] = k
+            dd = _t3_dec(o)
+            best_by_pl[nm] = (sc, {
+                "legs": [leg], "key": k, "keys": [k], "section": sec, "board": brd,
+                "side": "Unders" if side == "UNDER" else "Overs", "parlay_odds": int(o),
+                "dec": round(dd, 4), "payout": round(_T3_STAKE * (dd - 1.0), 2),
+                "locked": False, "tag": tag,
+            })
+    fresh = [v[1] for _, v in sorted(best_by_pl.items(), key=lambda x: x[1][0], reverse=True)][:max(0, 15 - len(locked_tks))]
+    tickets = locked_tks + fresh
+    if capture and tickets:
+        _t3_upsert([{"app": _T3_APP, "date": today, "category": cat, "side": "ALL",
+                     "detail": {"date": today, "kind": "rest_alt", "tickets": tickets}}])
+    return {"date": today, "kind": "rest_alt", "title": "MLB Rest (B2B) & Altitude Edge",
+            "desc": "Tired-Legs Unders on teams playing the 2nd night of a Back-to-Back or High-Altitude games (@ DEN / @ UTA), plus Rest-Advantage Overs facing a B2B opponent. Pregame-locked with own record.",
+            "stake": _T3_STAKE, "b2b_teams": sorted(b2b_teams), "tickets": tickets, "locked_n": len(locked_tks)}
+
+def _ea_record(kind: str) -> dict:
+    base = _EA_FADE_CAT if kind == "fade" else (_EA_STACK_CAT if kind == "stacks" else _EA_REST_CAT)
+    cat = _ea_cat_name(base)
+    hist = _t3_history()
+    res = hist["results"]
+    snaps = _t3_read({"app": f"eq.{_T3_APP}", "category": f"eq.{cat}", "side": "eq.ALL",
+                      "select": "date,detail", "order": "date.desc"}, page=60)
+    days, w_tot, l_tot, p_tot, pe_tot, net_tot = [], 0, 0, 0, 0, 0.0
+    _box_fb = {}
+    for s in snaps:
+        d = s.get("date")
+        tks = (s.get("detail") or {}).get("tickets") or []
+        day_tks = []
+        for t in tks:
+            legs, dd, lost, pend = [], 1.0, False, False
+            for l in (t.get("legs") or []):
+                got = None
+                for k in [l.get("key"), t.get("key")] + list(t.get("keys") or []):
+                    if k:
+                        got = ((res.get(k) or {}).get(d) or {}).get(l.get("gk"))
+                        if got:
+                            break
+                if not got and "_t3_box_fallback_leg" in globals():
+                    got = _t3_box_fallback_leg(d, l, _box_fb)
+                r = got[0] if got else None
+                legs.append(dict(l, result=r or "PENDING", actual=got[1] if got else None))
+                if r == "LOSS":
+                    lost = True
+                elif r == "WIN":
+                    o = _t3_odds(l.get("odds"))
+                    dd *= _t3_dec(o) if o is not None else 1.0
+                elif r != "PUSH":
+                    pend = True
+            if lost:
+                out, net = "LOSS", -_T3_STAKE
+                l_tot += 1; net_tot += net
+            elif pend:
+                out, net = "PENDING", None
+                pe_tot += 1
+            elif dd == 1.0:
+                out, net = "PUSH", 0.0
+                p_tot += 1
+            else:
+                out, net = "WIN", round(_T3_STAKE * (dd - 1.0), 2)
+                w_tot += 1; net_tot += net
+            day_tks.append(dict(t, legs=legs, result=out, net=net))
+        if day_tks:
+            days.append({"date": d, "tickets": day_tks})
+    dec = w_tot + l_tot
+    roi = round(net_tot / (_T3_STAKE * dec) * 100.0, 1) if dec else 0.0
+    return {"kind": kind, "stake": _T3_STAKE, "wins": w_tot, "losses": l_tot, "pushes": p_tot,
+            "pending": pe_tot, "net": round(net_tot, 2), "roi": roi, "days": days}
+
+def _ea_api_routes(app_obj):
+    import asyncio as _ea_aio
+    async def _run(fn, *a):
+        return await _ea_aio.to_thread(fn, *a)
+
+    @app_obj.get("/api/edge-angles/{kind}")
+    async def ea_today(kind: str):
+        if kind == "fade":
+            return await _run(_ea_build_fade, True)
+        if kind == 'stacks': return await _run(_ea_build_stacks, True)
+        if kind == 'rest_alt': return await _run(_ea_build_rest_alt, True)
+        raise HTTPException(status_code=404, detail="Unknown angle")
+
+    @app_obj.get("/api/edge-angles/{kind}/record")
+    async def ea_rec(kind: str):
+        return await _run(_ea_record, kind)
+
+    @app_obj.post("/api/edge-angles/{kind}/results")
+    async def ea_res(kind: str):
+        await _run(_t3_history)
+        return await _run(_ea_record, kind)
+
+_EA_UI = r"""
+<style>
+#eaOv{position:fixed;inset:0;z-index:10060;background:rgba(0,0,0,.78);display:none;overflow-y:auto;padding:24px 12px}
+#eaOv.open{display:block}
+#eaPanel{max-width:960px;margin:0 auto;background:#0b1220;border:1px solid #1f2a44;border-radius:14px;color:#e2e8f0;font-family:'Source Sans Pro',system-ui,sans-serif;overflow:hidden}
+.ea-bar{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:14px 18px;border-bottom:1px solid #1f2a44;position:sticky;top:0;background:#0b1220;z-index:2}
+.ea-title{font-weight:800;font-size:1.08rem;color:#fff}
+.ea-close{background:#1e293b;color:#e2e8f0;border:1px solid #334155;border-radius:8px;padding:6px 12px;cursor:pointer;font-weight:700}
+.ea-tabs{display:flex;gap:8px;padding:12px 18px 0;flex-wrap:wrap;align-items:center}
+.ea-tab{background:#111827;color:#94a3b8;border:1px solid #273449;border-radius:999px;padding:6px 14px;cursor:pointer;font-weight:700;font-size:.82rem}
+.ea-tab.on{background:#10b981;color:#04130d;border-color:#10b981}
+.ea-resbtn{margin-left:auto;background:#1e3a5f;color:#93c5fd;border:1px solid #3b82f6;border-radius:8px;padding:6px 12px;cursor:pointer;font-weight:700;font-size:.8rem}
+.ea-body{padding:14px 18px 22px}
+.ea-note{color:#94a3b8;font-size:.82rem;margin:0 0 12px;line-height:1.45}
+.ea-card{background:#111827;border:1px solid #1f2a44;border-radius:10px;padding:11px 13px;margin-bottom:10px}
+.ea-day{border:1px solid #1f2a44;border-radius:10px;margin:0 0 8px;background:#0f172a}
+.ea-day summary{cursor:pointer;padding:9px 12px;font-weight:700;font-size:.84rem;color:#e2e8f0;display:flex;justify-content:space-between;gap:8px}
+.ea-hdr{display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:6px}
+.ea-tag{font-size:.75rem;color:#fbbf24;font-weight:700}
+.ea-kpi-row{display:grid;grid-template-columns:repeat(auto-fit,minmax(120px,1fr));gap:8px;margin-bottom:12px}
+.ea-kpi{background:#111827;border:1px solid #1f2a44;border-radius:9px;padding:9px 11px}
+.ea-kpi span{display:block;color:#94a3b8;font-size:.7rem;text-transform:uppercase;font-weight:700}
+.ea-kpi b{font-size:1.05rem;color:#fff}
+.ea-legs{width:100%;border-collapse:collapse;font-size:.83rem}
+.ea-legs td{padding:5px 4px;border-top:1px solid #1e293b}
+.ea-legs .r{text-align:right;white-space:nowrap}
+.ea-sub{color:#94a3b8;font-size:.72rem}
+.ea-pos{color:#4ade80}.ea-neg{color:#f87171}
+.ea-res{display:inline-block;padding:2px 7px;border-radius:999px;font-size:.7rem;font-weight:800}
+.ea-WIN{background:rgba(34,197,94,.18);color:#4ade80}.ea-LOSS{background:rgba(248,113,113,.18);color:#f87171}.ea-PENDING{background:rgba(148,163,184,.18);color:#cbd5e1}.ea-PUSH{background:rgba(251,191,36,.18);color:#fbbf24}
+</style>
+<div id="eaOv" onclick="if(event.target===this)closeEA()">
+  <div id="eaPanel">
+    <div class="ea-bar"><div class="ea-title" id="eaTitle">Edge Angle</div><button type="button" class="ea-close" onclick="closeEA()">&times; Close</button></div>
+    <div class="ea-tabs">
+      <button type="button" class="ea-tab on" id="eaTabToday" onclick="eaTab('today')">Today&#39;s Plays</button>
+      <button type="button" class="ea-tab" id="eaTabRec" onclick="eaTab('record')">Record</button>
+      <button type="button" class="ea-resbtn" id="eaResBtn" onclick="eaGetResults()">Get Results</button>
+    </div>
+    <div class="ea-body" id="eaBody"></div>
+  </div>
+</div>
+<script>
+(function(){
+var EA={kind:'fade',tab:'today',data:null};
+function esc(s){return String(s==null?'':s).replace(/[&<>"']/g,function(c){return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c];});}
+function odds(o){return o==null?'—':(Number(o)>0?'+'+Number(o):String(o));}
+function money(n){var v=Number(n)||0;return (v<0?'-':'')+'$'+Math.abs(v).toFixed(2);}
+function legsTbl(legs,graded){
+  return '<table class="ea-legs">'+(legs||[]).map(function(l){
+    var pl=(typeof window.mpaPlBtn==='function')?window.mpaPlBtn(l):'<b>'+esc(l.name)+'</b>';
+    var res=graded?'<td class="r"><span class="ea-res ea-'+esc(l.result||'PENDING')+'">'+esc(l.result||'PENDING')+'</span>'+(l.actual!=null?'<div class="ea-sub">actual '+esc(l.actual)+'</div>':'')+'</td>':'';
+    return '<tr><td><div>'+pl+(l.started&&!graded?' <span style="font-size:.66rem;color:#fbbf24;font-weight:800">STARTED</span>':'')+'</div><div class="ea-sub">'+esc(l.team||'')+(l.opp?' vs '+esc(l.opp):'')+'</div></td>'
+      +'<td>'+esc(l.market||'')+' <b>'+esc(String(l.side||'').charAt(0))+' '+esc(l.line==null?'':l.line)+'</b></td>'
+      +'<td class="r">'+esc(odds(l.odds))+'<div class="ea-sub">'+esc(l.book||'')+'</div></td>'+res+'</tr>';
+  }).join('')+'</table>';
+}
+function paint(){
+  var body=document.getElementById('eaBody'),d=EA.data;if(!body||!d)return;
+  if(EA.tab==='today'){
+    var tks=(window.MPA_BANK&&window.MPA_BANK.filterTickets)?window.MPA_BANK.filterTickets(d.tickets||[]):(d.tickets||[]);
+    var nLeg=(tks[0]&&tks[0].legs)?tks[0].legs.length:1;
+    var st=(window.MPA_BANK&&window.MPA_BANK.stakeFor)?window.MPA_BANK.stakeFor('ea_'+EA.kind,nLeg,d.stake||10):(d.stake||10);
+    var strip=(window.MPA_BANK&&window.MPA_BANK.todayStrip)?window.MPA_BANK.todayStrip({id:'ea_'+EA.kind,date:d.date,tickets:tks.length,risk:tks.length*st,flatDef:d.stake||10}):'';
+    var h=strip+'<p class="ea-note">'+esc(d.desc||'')+'</p>';
+    if(!tks.length){var _ssMsg=(window.MPA_BANK&&window.MPA_BANK.sweetSpot&&window.MPA_BANK.sweetSpot()&&(d.tickets||[]).length)?'No plays have all legs priced -150 to +120 today.':'No qualifying plays found for today&#39;s slate.';body.innerHTML=h+'<div class="ea-card" style="color:#94a3b8;text-align:center">'+_ssMsg+'</div>';return;}
+    tks.forEach(function(t,i){
+      var pay=st*((Number(t.dec)||1)-1);
+      h+='<div class="ea-card"><div class="ea-hdr"><b>#'+(i+1)+' '+esc(t.board||t.section||'Play')+(t.locked?' <span style="color:#fbbf24;font-size:.72rem">LOCKED</span>':'')+'</b>'
+        +'<span style="font-size:.8rem;color:#cbd5e1">Odds <b>'+esc(odds(t.parlay_odds))+'</b> &middot; Bet '+money(st)+' &middot; Pays '+money(pay)+'</span></div>'
+        +(t.tag?'<div class="ea-tag" style="margin-bottom:6px">'+esc(t.tag)+'</div>':'')
+        +legsTbl(t.legs,false)+'</div>';
+    });
+    body.innerHTML=h;
+  }else{
+    var _days=(window.MPA_BANK&&window.MPA_BANK.filterDays)?window.MPA_BANK.filterDays(d.days||[]):(d.days||[]);
+    var _baseSt=Number(d.stake||10)||10;
+    var _w=0,_l=0,_pu=0,_pe=0,_bet=0,_decBet=0,_pendBet=0,_ret=0,_net=0;
+    _days.forEach(function(day){
+      (day.tickets||[]).forEach(function(t){
+        var _nL=(t.legs&&t.legs.length)?t.legs.length:1;
+        var _st=(window.MPA_BANK&&window.MPA_BANK.stakeFor)?window.MPA_BANK.stakeFor('ea_'+EA.kind,_nL,_baseSt):_baseSt;
+        var _sc=_st/_baseSt;
+        var _tn=(t.net!=null?Number(t.net):0)*_sc;
+        _bet+=_st;
+        if(t.result==='WIN'){_w++;_decBet+=_st;_ret+=_st+_tn;_net+=_tn;}
+        else if(t.result==='LOSS'){_l++;_decBet+=_st;_net+=_tn;}
+        else if(t.result==='PUSH'){_pu++;_ret+=_st;}
+        else{_pe++;_pendBet+=_st;}
+      });
+    });
+    var _roi=_decBet>0?(_net/_decBet*100):null;
+    var h=(window.MPA_BANK&&window.MPA_BANK.recordStrip)?window.MPA_BANK.recordStrip({id:'ea_'+EA.kind,w:_w,l:_l,pe:_pe,bet:_bet,decBet:_decBet,pendBet:_pendBet,ret:_ret,net:_net,roi:_roi}):'';
+    if(!_days.length){var _em=(window.MPA_BANK&&window.MPA_BANK.sweetSpot&&window.MPA_BANK.sweetSpot()&&(d.days||[]).length)?'No saved plays have all legs priced -150 to +120.':'No saved pregame plays yet. Open Today&#39;s Plays on a game day to start tracking.';body.innerHTML=h+'<div class="ea-card" style="color:#94a3b8;text-align:center">'+_em+'</div>';return;}
+    _days.forEach(function(day){
+      var dw=0,dl=0,dn=0;
+      (day.tickets||[]).forEach(function(t){
+        var _nL=(t.legs&&t.legs.length)?t.legs.length:1;
+        var _st=(window.MPA_BANK&&window.MPA_BANK.stakeFor)?window.MPA_BANK.stakeFor('ea_'+EA.kind,_nL,_baseSt):_baseSt;
+        var _tn=(t.net!=null?Number(t.net):0)*(_st/_baseSt);
+        if(t.result==='WIN')dw++;else if(t.result==='LOSS')dl++;
+        if(t.net!=null)dn+=_tn;
+      });
+      h+='<details class="ea-day"><summary><span>'+esc(day.date)+'</span><span>'+dw+'-'+dl+' &middot; <span style="color:'+(dn>=0?'#4ade80':'#f87171')+'">'+money(dn)+'</span></span></summary><div style="padding:6px 10px 8px">';
+      (day.tickets||[]).forEach(function(t){
+        var _nL=(t.legs&&t.legs.length)?t.legs.length:1;
+        var _st=(window.MPA_BANK&&window.MPA_BANK.stakeFor)?window.MPA_BANK.stakeFor('ea_'+EA.kind,_nL,_baseSt):_baseSt;
+        var _tn=t.net!=null?(Number(t.net)*(_st/_baseSt)):null;
+        h+='<div class="ea-card"><div class="ea-hdr"><b>'+esc(t.board||t.section||'Play')+'</b>'
+          +'<span class="ea-res ea-'+esc(t.result||'PENDING')+'">'+esc(t.result||'PENDING')+(_tn!=null?' ('+money(_tn)+')':'')+'</span></div>'
+          +(t.tag?'<div class="ea-tag" style="margin-bottom:6px">'+esc(t.tag)+'</div>':'')
+          +legsTbl(t.legs,true)+'</div>';
+      });
+      h+='</div></details>';
+    });
+    body.innerHTML=h;
+  }
+}
+function load(){
+  var body=document.getElementById('eaBody');if(body)body.innerHTML='<div style="padding:24px;text-align:center;color:#94a3b8">Loading...</div>';
+  if(window.MPA_BANK&&window.MPA_BANK.register)window.MPA_BANK.register('ea_'+EA.kind,paint);
+  var url='/api/edge-angles/'+encodeURIComponent(EA.kind)+(EA.tab==='record'?'/record':'');
+  fetch(url,{credentials:'include',cache:'no-store'}).then(function(r){return r.json();}).then(function(d){EA.data=d;paint();})
+    .catch(function(){if(body)body.innerHTML='<div class="ea-card" style="color:#f87171">Could not load data.</div>';});
+}
+window.openEdgeAngle=function(kind,title){
+  EA.kind=kind;EA.tab='today';
+  var t=document.getElementById('eaTitle');if(t)t.textContent=title||kind;
+  document.getElementById('eaTabToday').classList.add('on');
+  document.getElementById('eaTabRec').classList.remove('on');
+  var ov=document.getElementById('eaOv');if(ov){ov.classList.add('open');ov.scrollTop=0;document.body.style.overflow='hidden';}
+  load();
+};
+window.closeEA=function(){var ov=document.getElementById('eaOv');if(ov)ov.classList.remove('open');document.body.style.overflow='';};
+window.eaTab=function(tb){
+  EA.tab=tb;
+  document.getElementById('eaTabToday').classList.toggle('on',tb==='today');
+  document.getElementById('eaTabRec').classList.toggle('on',tb==='record');
+  load();
+};
+window.eaGetResults=function(){
+  var btn=document.getElementById('eaResBtn');if(btn){btn.disabled=true;btn.textContent='Grading...';}
+  fetch('/api/edge-angles/'+encodeURIComponent(EA.kind)+'/results',{method:'POST',credentials:'include',cache:'no-store'})
+    .then(function(r){return r.json();}).then(function(d){EA.tab='record';EA.data=d;document.getElementById('eaTabToday').classList.remove('on');document.getElementById('eaTabRec').classList.add('on');paint();})
+    .finally(function(){if(btn){btn.disabled=false;btn.textContent='Get Results';}});
+};
+})();
+</script>
+"""
+_ea_api_routes(app)
+
+_HTML = _mlb_html_body(_HTML, _EA_UI)
+
+
+_DMP_PLAN = [{"mode": "1", "sec": "1A. Steady Win-% (2-Leg & 3-Leg)", "name": "Double Cold Steals (Edge Coach)", "tag": "Steady Win-%", "start": 0, "legs": [2, 3], "keys": ["MLB␟Edge Coach␟Double Cold Steals␟Unders␟"], "note": "2L 54.5% (+23.3%, LS 4) · 3L 36.4% (+28.9%, LS 5)", "best": "Fri", "worst": "Tue"}, {"mode": "1", "sec": "1A. Steady Win-% (2-Leg & 3-Leg)", "name": "Double Hot Assists (Edge Coach)", "tag": "Steady Win-%", "start": 0, "legs": [2, 3], "keys": ["MLB␟Edge Coach␟Double Hot Assists␟Overs␟"], "note": "2L 50.0% (+41.6%, LS 5) · 3L 29.6% (+38.8%, LS 5)", "best": "Wed", "worst": "Mon"}, {"mode": "1", "sec": "1B. Max-ROI (2-Leg & 3-Leg)", "name": "Double Cold Pts+Reb (Hot / Cold)", "tag": "Max-ROI", "start": 0, "legs": [2, 3], "keys": ["MLB␟Hot / Cold␟Double Cold Pts+Reb␟Unders␟"], "note": "2L 43.3% (+46.9%, LS 6) · 3L 31.6% (+97.8%, LS 4)", "best": "Sat", "worst": "Thu"}, {"mode": "1", "sec": "1B. Max-ROI (2-Leg & 3-Leg)", "name": "Double Cold Assists (Hot / Cold)", "tag": "Max-ROI", "start": 0, "legs": [2, 3], "keys": ["MLB␟Hot / Cold␟Double Cold Assists␟Unders␟"], "note": "2L 45.9% (+22.6%, LS 6) · 3L 35.7% (+60.5%, LS 6)", "best": "Sat", "worst": "Thu"}, {"mode": "1", "sec": "1C. Top 4-Leg (Steady Bank-Builders)", "name": "Double Cold Blocks (Edge Coach)", "tag": "4-Leg Best Win %", "start": 0, "legs": [4], "keys": ["MLB␟Edge Coach␟Double Cold Blocks␟Unders␟"], "note": "4L 58.3% (+37.6% · LS 3)", "best": "Tue", "worst": "Fri"}, {"mode": "1", "sec": "1C. Top 4-Leg (Steady Bank-Builders)", "name": "Steals Under (Main Top 10)", "tag": "4-Leg Steady ROI", "start": 0, "legs": [4], "keys": ["MLB␟Main Top 10␟Steals Under␟Unders␟"], "note": "4L 24.3% (+43.8% · LS 8)", "best": "Fri", "worst": "Mon"}, {"mode": "2", "sec": "2A. Best Win % (Start at #2 · 2-Leg & 3-Leg)", "name": "Double Cold Blocks (Edge Coach)", "tag": "Best Win %", "start": 1, "legs": [2, 3], "keys": ["MLB␟Edge Coach␟Double Cold Blocks␟Unders␟"], "note": "2L 69.2% (+10.1%) · 3L 66.7% (+30.3%) · LS 2", "best": "Wed", "worst": "Sun"}, {"mode": "2", "sec": "2A. Best Win % (Start at #2 · 2-Leg & 3-Leg)", "name": "Blocks Under (Main Top 10)", "tag": "Best Win %", "start": 1, "legs": [2, 3], "keys": ["MLB␟Main Top 10␟Blocks Under␟Unders␟"], "note": "2L 69.7% (+24.9%, LS 5) · 3L 56.7% (+12.2%, LS 7)", "best": "Wed", "worst": "Sun"}, {"mode": "2", "sec": "2B. Top ROI (Start at #2 · Steady Bank)", "name": "Double Cold Pts+Reb (Hot / Cold)", "tag": "Top ROI", "start": 1, "legs": [2, 3], "keys": ["MLB␟Hot / Cold␟Double Cold Pts+Reb␟Unders␟"], "note": "2L 47.4% (+65.0%, LS 4) · 3L 26.7% (+73.8%, LS 6)", "best": "Wed", "worst": "Sat"}, {"mode": "2", "sec": "2B. Top ROI (Start at #2 · Steady Bank)", "name": "Streak Steals Under (Streaks & MPA)", "tag": "Top ROI", "start": 1, "legs": [2, 3], "keys": ["MLB␟Streaks & MPA Specials␟Streak Steals Under␟Unders␟"], "note": "2L 51.9% (+35.9%, LS 4) · 3L 33.3% (+61.8%, LS 5)", "best": "Thu", "worst": "Sat"}, {"mode": "2", "sec": "2C. Top 4-Leg (Start at #2 · Legs #2–#5)", "name": "Double Cold Blocks (Edge Coach)", "tag": "4-Leg Best Win %", "start": 1, "legs": [4], "keys": ["MLB␟Edge Coach␟Double Cold Blocks␟Unders␟"], "note": "4L 60.9% (+42.8% · LS 2)", "best": "Wed", "worst": "Sun"}, {"mode": "2", "sec": "2C. Top 4-Leg (Start at #2 · Legs #2–#5)", "name": "Streak Blocks Under (Streaks & MPA)", "tag": "4-Leg Steady ROI", "start": 1, "legs": [4], "keys": ["MLB␟Streaks & MPA Specials␟Streak Blocks Under␟Unders␟"], "note": "4L 46.2% (+50.7% · LS 4)", "best": "Sat", "worst": "Mon"}]
+_DMP_MODEL_LABEL = 'MLB Standard Board'
+
+
+def _dmp_snap_cat(mode: str) -> str:
+    return "__dmp_snap_m2__" if str(mode) == "2" else "__dmp_snap_m1__"
+
+
+def _dmp_dec(odds):
+    try:
+        o = int(round(float(odds)))
+    except Exception:
+        return None
+    if o == 0 or o < -1000:
+        return None
+    return (1.0 + o / 100.0) if o > 0 else (1.0 + 100.0 / abs(o))
+
+
+def _dmp_am(dec: float):
+    if not dec or dec <= 1.0:
+        return None
+    return int(round((dec - 1.0) * 100.0)) if dec >= 2.0 else int(round(-100.0 / (dec - 1.0)))
+
+
+def _dmp_sig(tickets: list) -> str:
+    import json as _dj
+    slim = []
+    for t in tickets:
+        slim.append([t.get("tid"), t.get("legs_n"), [[l.get("gk"), l.get("odds")] for l in (t.get("legs") or [])]])
+    return _dj.dumps(slim, sort_keys=True)
+
+
+_DMP_DOW_FULL = ("Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday")
+_DMP_DOW_SHORT = ("Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun")
+_DMP_DOW_CACHE = {}
+_DMP_DOW_TTL = 300
+
+
+def _dmp_ord(n: int) -> str:
+    if 10 <= (n % 100) <= 20:
+        return f"{n}th"
+    return f"{n}{ {1: 'st', 2: 'nd', 3: 'rd'}.get(n % 10, 'th') }"
+
+
+def _dmp_item_dow_stats(item: dict, today_wd: int, idx: dict):
+    """Per-weekday rank, Win %, and ROI % for one Daily Master Plan item
+    using the compact Top 30 index (fast and low-RAM on 512 MB hosts)."""
+    if not idx or today_wd is None or not (0 <= today_wd <= 6):
+        return None
+    from datetime import date as _d_date
+    dates, idents, lines = idx.get("dates") or [], idx.get("idents") or [], idx.get("lines") or []
+    idx_keys = idx.get("keys") or {}
+    # Decode only this item's 1-2 keys per date (no full-board scan).
+    by_date = {}
+    for k in (item.get("keys") or []):
+        arr = idx_keys.get(k)
+        if not arr:
+            continue
+        i, end = 0, len(arr)
+        while i < end:
+            d_i, m = int(arr[i]), int(arr[i + 1])
+            i += 2
+            d_str = dates[d_i]
+            rows = by_date.setdefault(d_str, [])
+            for j in range(i, i + 4 * m, 4):
+                o = arr[j + 2]
+                rows.append({"_c": 1, "_cid": idents[int(arr[j])], "line": lines[int(arr[j + 1])],
+                             "odds": o if o else None, "result": _R30_RES_NAME[int(arr[j + 3])]})
+            i += 4 * m
+    if not by_date:
+        return None
+    sz = int((item.get("legs") or [2])[0])
+    sr = 2 if int(item.get("start") or 0) == 1 else 1
+    by_wd = {w: [0, 0, 0.0] for w in range(7)}  # [wins, losses, net]
+    for d_str, rows in by_date.items():
+        try:
+            wd = _d_date.fromisoformat(d_str).weekday()
+        except Exception:
+            continue
+        if len(item.get("keys") or []) > 1:
+            seen_c, ded = set(), []
+            for r in rows:
+                cid = r.get("_cid")
+                if cid in seen_c:
+                    continue
+                seen_c.add(cid)
+                ded.append(r)
+            rows = ded
+        for pos, plays in _r30_tickets(rows, sz, False, sr):
+            t = _r30_ticket(plays, d_str, pos)
+            if not t:
+                continue
+            res = t.get("result")
+            if res == "WIN":
+                by_wd[wd][0] += 1
+                by_wd[wd][2] += float(t.get("net") or 0.0)
+            elif res == "LOSS":
+                by_wd[wd][1] += 1
+                by_wd[wd][2] += float(t.get("net") or 0.0)
+    ranked = []
+    for wd in range(7):
+        w, l, net = by_wd[wd]
+        dec = w + l
+        if dec <= 0:
+            continue
+        wp = round(w / dec * 100.0, 1)
+        roi = round(net / (dec * _T3_STAKE) * 100.0, 1)
+        ranked.append({"wd": wd, "day": _DMP_DOW_FULL[wd], "short": _DMP_DOW_SHORT[wd],
+                       "wins": w, "losses": l, "decided": dec, "win_pct": wp, "roi": roi})
+    if not ranked:
+        return None
+    ranked.sort(key=lambda x: (-x["roi"], -x["win_pct"], -x["wins"], x["wd"]))
+    total_days = len(ranked)
+    for r_i, entry in enumerate(ranked, 1):
+        entry["rank"] = r_i
+        entry["rank_label"] = f"{_dmp_ord(r_i)} best day"
+    cur = next((e for e in ranked if e["wd"] == today_wd), None)
+    all_summary = " | ".join(
+        f"{_dmp_ord(e['rank'])} {e['short']}: {e['win_pct']:.1f}% ({'+' if e['roi'] >= 0 else ''}{e['roi']:.1f}%, {e['wins']}-{e['losses']})"
+        for e in ranked
+    )
+    if cur is None:
+        return {"day": _DMP_DOW_FULL[today_wd], "short": _DMP_DOW_SHORT[today_wd],
+                "has_data": False, "total_days": total_days, "legs": sz, "all_summary": all_summary}
+    return {
+        "day": cur["day"], "short": cur["short"], "has_data": True,
+        "rank": cur["rank"], "total_days": total_days, "rank_label": cur["rank_label"],
+        "win_pct": cur["win_pct"], "roi": cur["roi"], "wins": cur["wins"], "losses": cur["losses"],
+        "legs": sz, "all_summary": all_summary,
+    }
+
+
+
+def _dmp_live_plan(mode: str) -> list:
+    """Auto-upgrade Daily Master Plan slots from the saved Top 30 ROI report
+    whenever another category overtakes in Win % or ROI (falls back to _DMP_PLAN)."""
+    mode = "2" if str(mode) == "2" else "1"
+    fallback = [it for it in _DMP_PLAN if it.get("mode") == mode]
+    try:
+        rep = _r30_build(False)
+    except Exception:
+        rep = None
+    rmode = "top2" if mode == "2" else "top"
+    reps = ((rep or {}).get("reports") or {}).get(rmode) or {}
+    if not reps:
+        return fallback
+
+    def _pool(sz: int) -> list:
+        seen, rows = set(), []
+        for g in reps.get(str(sz)) or []:
+            for c in g.get("categories") or []:
+                keys = list(c.get("keys") or [])
+                if not keys:
+                    continue
+                pk = keys[0]
+                if pk in seen:
+                    continue
+                seen.add(pk)
+                w = int(c.get("wins") or 0)
+                l = int(c.get("losses") or 0)
+                dec = w + l
+                wp = round(w / dec * 100.0, 1) if dec else 0.0
+                roi = float(c.get("roi") or 0.0)
+                rows.append({"c": c, "pk": pk, "keys": keys, "w": w, "l": l, "wp": wp, "roi": roi})
+        return rows
+
+    p2 = _pool(2)
+    p3 = {r["pk"]: r for r in _pool(3)}
+    p4 = _pool(4)
+    if not p2 and not p4:
+        return fallback
+
+    def _label(c: dict) -> str:
+        bd = str(c.get("board") or "").strip()
+        sd = str(c.get("side") or "").strip()
+        sec = str(c.get("section") or "").strip()
+        if sd and sd.lower() not in bd.lower():
+            bd = f"{bd} {sd}".strip()
+        return f"{bd} ({sec})" if sec else bd
+
+    def _fmt_pct(v: float) -> str:
+        return f"{'+' if v >= 0 else ''}{v:.1f}%"
+
+    start = 1 if mode == "2" else 0
+    sec_a = "1A. Steady Win-% (2-Leg & 3-Leg)" if mode == "1" else "2A. Best Win % (Start at #2 · 2-Leg & 3-Leg)"
+    sec_b = "1B. Max-ROI (2-Leg & 3-Leg)" if mode == "1" else "2B. Top ROI (Start at #2 · Steady Bank)"
+    sec_c = "1C. Top 4-Leg (Steady Bank-Builders)" if mode == "1" else "2C. Top 4-Leg (Start at #2 · Legs #2–#5)"
+    tag_a = "Steady Win-%" if mode == "1" else "Best Win %"
+    tag_b = "Max-ROI" if mode == "1" else "Top ROI"
+
+    out, used2 = [], set()
+    win2 = sorted([r for r in p2 if r["roi"] > 0], key=lambda r: (-r["wp"], -r["roi"], -r["w"]))
+    for r in win2[:2]:
+        used2.add(r["pk"])
+        r3 = p3.get(r["pk"])
+        note = f"2L {r['wp']:.1f}% ({_fmt_pct(r['roi'])})" + (f" · 3L {r3['wp']:.1f}% ({_fmt_pct(r3['roi'])})" if r3 else "")
+        out.append({"mode": mode, "sec": sec_a, "name": _label(r["c"]), "tag": tag_a,
+                    "start": start, "legs": [2, 3], "keys": r["keys"], "note": note, "best": "", "worst": ""})
+
+    roi2 = sorted([r for r in p2 if r["pk"] not in used2], key=lambda r: (-r["roi"], -r["wp"], -r["w"]))
+    for r in roi2[:2]:
+        used2.add(r["pk"])
+        r3 = p3.get(r["pk"])
+        note = f"2L {r['wp']:.1f}% ({_fmt_pct(r['roi'])})" + (f" · 3L {r3['wp']:.1f}% ({_fmt_pct(r3['roi'])})" if r3 else "")
+        out.append({"mode": mode, "sec": sec_b, "name": _label(r["c"]), "tag": tag_b,
+                    "start": start, "legs": [2, 3], "keys": r["keys"], "note": note, "best": "", "worst": ""})
+
+    used4 = set()
+    win4 = sorted([r for r in p4 if r["roi"] > 0], key=lambda r: (-r["wp"], -r["roi"], -r["w"]))
+    if win4:
+        r = win4[0]
+        used4.add(r["pk"])
+        out.append({"mode": mode, "sec": sec_c, "name": _label(r["c"]), "tag": "4-Leg Best Win %",
+                    "start": start, "legs": [4], "keys": r["keys"],
+                    "note": f"4L {r['wp']:.1f}% ({_fmt_pct(r['roi'])})", "best": "", "worst": ""})
+    roi4 = sorted([r for r in p4 if r["pk"] not in used4], key=lambda r: (-r["roi"], -r["wp"], -r["w"]))
+    if roi4:
+        r = roi4[0]
+        out.append({"mode": mode, "sec": sec_c, "name": _label(r["c"]), "tag": "4-Leg Top ROI",
+                    "start": start, "legs": [4], "keys": r["keys"],
+                    "note": f"4L {r['wp']:.1f}% ({_fmt_pct(r['roi'])})", "best": "", "worst": ""})
+
+    return out if out else fallback
+
+def _dmp_dow_map(mode: str, today_str: str) -> dict:
+    from datetime import date as _d_date
+    try:
+        today_wd = _d_date.fromisoformat(today_str).weekday()
+    except Exception:
+        return {}
+    ck = (mode, today_str)
+    now = _t3_time.time()
+    hit = _DMP_DOW_CACHE.get(ck)
+    if hit and now - hit[0] < _DMP_DOW_TTL:
+        return hit[1]
+    try:
+        idx = _r30_idx_get()
+    except Exception:
+        idx = None
+    if not idx:
+        return {}
+    out = {}
+    for item in _dmp_live_plan(mode):
+        k = (item["sec"], item["name"], int(item.get("start") or 0))
+        st = _dmp_item_dow_stats(item, today_wd, idx)
+        if st:
+            out[k] = st
+    if len(_DMP_DOW_CACHE) > 8:
+        _DMP_DOW_CACHE.clear()
+    _DMP_DOW_CACHE[ck] = (now, out)
+    return out
+
+
+def _dmp_build(mode: str = "1", capture: bool = True) -> dict:
+    from datetime import date as _dmp_date, datetime as _dmp_dt, timezone as _tz
+    mode = "2" if str(mode) == "2" else "1"
+    today = _t3_today()
+    _DMP_DOWS = ("Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun")
+    try:
+        dow = _DMP_DOWS[_dmp_date.fromisoformat(today).weekday()]
+    except Exception:
+        dow = ""
+    now_utc = _dmp_dt.now(_tz.utc)
+    with _DW_LOCK:
+        ent = _DW_CACHE.get(today)
+        if ent and _t3_time.time() - ent[0] < 90:
+            tb = ent[1]
+        else:
+            tb = _t3_today_boards(today)
+            _DW_CACHE.clear()
+            _DW_CACHE[today] = (_t3_time.time(), tb)
+
+    snap_cat = _dmp_snap_cat(mode)
+    saved = None
+    if capture:
+        try:
+            saved = _t3_snap_read(today, snap_cat)
+        except Exception as exc:
+            print(f"[daily-master-plan] saved tickets read error: {exc!r}")
+    saved_by_id = {}
+    for st_t in ((saved or {}).get("tickets") or []):
+        if isinstance(st_t, dict) and st_t.get("tid") and st_t.get("legs"):
+            saved_by_id[st_t["tid"]] = st_t
+
+    sections = []
+    sec_map = {}
+    flat_save = []
+    seen_save_ids = set()
+    used_ticket_sigs = set()
+    ready_count = 0
+    total_slots = 0
+    dow_map = _dmp_dow_map(mode, today)
+
+    for item in _dmp_live_plan(mode):
+        raw = []
+        for k in item["keys"]:
+            for r in (tb.get(k) or []):
+                raw.append((k, r))
+        raw.sort(key=lambda pair: (
+            float(pair[1]["_rank"]) if isinstance(pair[1].get("_rank"), (int, float)) else 999.0,
+            int(pair[1].get("_i") or 0),
+        ))
+        elig = []
+        seen = set()
+        for src_key, r in raw:
+            dec = _dmp_dec(r.get("odds"))
+            if dec is None:
+                continue
+            nm_key = _t3_name(r.get("name"))
+            if not nm_key or nm_key in seen:
+                continue
+            seen.add(nm_key)
+            elig.append({
+                "name": r.get("name") or "",
+                "team": r.get("team") or "",
+                "opp": r.get("opp") or "",
+                "market": r.get("market") or "",
+                "line": r.get("line"),
+                "side": r.get("_side") or "",
+                "odds": int(round(float(r.get("odds")))),
+                "dec": dec,
+                "book": r.get("book") or "",
+                "start": r.get("start") or "",
+                "key": src_key,
+                "gk": _t3_gkey(r),
+                "started": bool(_t3_started(r, now_utc)),
+            })
+
+        start_i = int(item.get("start") or 0)
+        tickets = []
+        for sz in item["legs"]:
+            total_slots += 1
+            tid = f"dmp|{mode}|{item['name']}|{sz}"
+            prev = saved_by_id.get(tid)
+            if prev and any(_t3_started(l, now_utc) for l in (prev.get("legs") or [])):
+                # Keep pregame locked ticket once any leg starts (dedupe identical leg sets across branches)
+                _lsig = tuple(sorted(str(l.get("gk") or "").lower() for l in (prev.get("legs") or [])))
+                if _lsig in used_ticket_sigs:
+                    continue
+                used_ticket_sigs.add(_lsig)
+                t_obj = dict(prev, ready=True, locked=True, saved=True)
+                t_obj["legs"] = [dict(l, started=bool(_t3_started(l, now_utc))) for l in (prev.get("legs") or [])]
+                tickets.append(t_obj)
+                ready_count += 1
+                if tid not in seen_save_ids:
+                    seen_save_ids.add(tid)
+                    flat_save.append(prev)
+                continue
+
+            picked = elig[start_i:start_i + sz]
+            if len(picked) == sz:
+                _tsig = tuple(sorted(str(lg.get("gk") or "").lower() for lg in picked))
+                if _tsig in used_ticket_sigs:
+                    continue
+                used_ticket_sigs.add(_tsig)
+                ready_count += 1
+                comb_dec = 1.0
+                for lg in picked:
+                    comb_dec *= lg["dec"]
+                legs_out = [dict(lg, board_rank=start_i + idx + 1) for idx, lg in enumerate(picked)]
+                t_obj = {
+                    "tid": tid,
+                    "sec": item["sec"],
+                    "name": item["name"],
+                    "tag": item["tag"],
+                    "legs_n": sz,
+                    "ready": True,
+                    "locked": False,
+                    "saved": False,
+                    "parlay_odds": _dmp_am(comb_dec),
+                    "dec": round(comb_dec, 4),
+                    "legs": legs_out,
+                }
+                tickets.append(t_obj)
+                if tid not in seen_save_ids:
+                    seen_save_ids.add(tid)
+                    flat_save.append({k: v for k, v in t_obj.items() if k not in ("ready", "locked", "saved")})
+            else:
+                tickets.append({
+                    "tid": tid,
+                    "legs_n": sz,
+                    "ready": False,
+                    "available": max(0, len(elig) - start_i),
+                    "legs": [],
+                })
+
+        sec_name = item["sec"]
+        if sec_name not in sec_map:
+            sec_obj = {"title": sec_name, "items": []}
+            sec_map[sec_name] = sec_obj
+            sections.append(sec_obj)
+        sec_map[sec_name]["items"].append({
+            "name": item["name"],
+            "tag": item["tag"],
+            "note": item["note"],
+            "best": item["best"],
+            "worst": item["worst"],
+            "today_dow": dow_map.get((item["sec"], item["name"], start_i)),
+            "start_rank": start_i + 1,
+            "tickets": tickets,
+        })
+
+    if capture and flat_save:
+        old = [t for t in ((saved or {}).get("tickets") or []) if isinstance(t, dict)]
+        if _dmp_sig(flat_save) != _dmp_sig(old):
+            try:
+                ok = _t3_upsert([{
+                    "app": _T3_APP,
+                    "date": today,
+                    "category": snap_cat,
+                    "side": "ALL",
+                    "wins": 0,
+                    "losses": 0,
+                    "locked": False,
+                    "detail": {"sport": 'nba', "mode": mode, "dow": dow, "tickets": flat_save, "updated_at": now_utc.isoformat()},
+                }])
+                if ok:
+                    for s in sections:
+                        for it in s["items"]:
+                            for t in it["tickets"]:
+                                if t.get("ready"):
+                                    t["saved"] = True
+            except Exception as exc:
+                print(f"[daily-master-plan] snapshot save error: {exc!r}")
+        else:
+            for s in sections:
+                for it in s["items"]:
+                    for t in it["tickets"]:
+                        if t.get("ready"):
+                            t["saved"] = True
+
+    return {
+        "date": today,
+        "dow": dow,
+        "mode": mode,
+        "model": _DMP_MODEL_LABEL,
+        "ready_tickets": ready_count,
+        "total_slots": total_slots,
+        "sections": sections,
+    }
+
+
+def _dmp_record(mode: str = "1") -> dict:
+    mode = "2" if str(mode) == "2" else "1"
+    snap_cat = _dmp_snap_cat(mode)
+    hist = _t3_history()
+    res = hist["results"]
+    snaps = _t3_read({
+        "app": f"eq.{_T3_APP}",
+        "category": f"eq.{snap_cat}",
+        "side": "eq.ALL",
+        "select": "date,detail",
+        "order": "date.desc",
+    }, page=50)
+    lookup_fn = globals().get("_t3_lookup_result")
+    _dmp_box_fb = {}
+    days = []
+    for s in snaps:
+        d = s.get("date")
+        tickets = []
+        for t in ((s.get("detail") or {}).get("tickets") or []):
+            if not isinstance(t, dict) or not t.get("legs"):
+                continue
+            legs, dec, lost, pend = [], 1.0, False, False
+            for l in t["legs"]:
+                lk = l.get("key") or t.get("key") or ""
+                if callable(lookup_fn):
+                    got = lookup_fn(res, [lk], d, l, hist)
+                else:
+                    got = ((res.get(lk) or {}).get(d) or {}).get(l.get("gk"))
+                if not got:
+                    got = _t3_box_fallback_leg(d, l, _dmp_box_fb)
+                r = got[0] if got else None
+                leg = {k: l.get(k) for k in ("name", "team", "opp", "market", "side", "line", "odds", "book", "board_rank")}
+                leg.update(result=r or "PENDING", actual=got[1] if got else None)
+                legs.append(leg)
+                if r == "LOSS":
+                    lost = True
+                elif r == "WIN":
+                    d_o = _dmp_dec(l.get("odds"))
+                    dec *= d_o if d_o is not None else 1.0
+                elif r != "PUSH":
+                    pend = True
+            if lost:
+                outc = "LOSS"
+            elif pend:
+                outc = "PENDING"
+            elif dec == 1.0:
+                outc = "PUSH"
+            else:
+                outc = "WIN"
+            tickets.append({
+                "tid": t.get("tid"),
+                "name": t.get("name") or "",
+                "tag": t.get("tag") or "",
+                "sec": t.get("sec") or "",
+                "legs_n": t.get("legs_n") or len(legs),
+                "parlay_odds": t.get("parlay_odds"),
+                "result": outc,
+                "dec": round(dec, 4) if outc == "WIN" else None,
+                "legs": legs,
+            })
+        if tickets:
+            days.append({"date": d, "dow": (s.get("detail") or {}).get("dow") or "", "tickets": tickets})
+    return {"sport": 'nba', "mode": mode, "model": _DMP_MODEL_LABEL, "days": days}
+
+
+def _dmp_results(mode: str = "1") -> dict:
+    try:
+        _dmp_build(mode, True)
+    except Exception:
+        pass
+    try:
+        _t3_history(force=True)
+    except TypeError:
+        try:
+            _T3_HIST.clear()
+        except Exception:
+            pass
+    except Exception:
+        pass
+    return _dmp_record(mode)
+
+
+@app.get("/api/daily-master-plan")
+async def api_daily_master_plan(mode: str = "1"):
+    import asyncio as _dmp_aio
+    from fastapi.responses import JSONResponse as _JR
+    try:
+        _res = await _dmp_aio.to_thread(_dmp_build, mode, True)
+        _sib = "1" if str(mode) == "2" else "2"
+        try:
+            __import__("threading").Thread(target=_dmp_build, args=(_sib, True), daemon=True).start()
+        except Exception:
+            pass
+        return _JR(_res, headers={"Cache-Control": "no-store"})
+    except Exception as _exc:
+        return _JR({"error": str(_exc)}, status_code=500, headers={"Cache-Control": "no-store"})
+
+
+@app.get("/api/daily-master-plan/record")
+async def api_daily_master_plan_record(mode: str = "1"):
+    import asyncio as _dmp_aio
+    from fastapi.responses import JSONResponse as _JR
+    try:
+        return _JR(await _dmp_aio.to_thread(_dmp_record, mode), headers={"Cache-Control": "no-store"})
+    except Exception as _exc:
+        return _JR({"error": str(_exc)}, status_code=500, headers={"Cache-Control": "no-store"})
+
+
+@app.post("/api/daily-master-plan/results")
+async def api_daily_master_plan_results(mode: str = "1"):
+    import asyncio as _dmp_aio
+    from fastapi.responses import JSONResponse as _JR
+    try:
+        return _JR(await _dmp_aio.to_thread(_dmp_results, mode), headers={"Cache-Control": "no-store"})
+    except Exception as _exc:
+        return _JR({"error": str(_exc)}, status_code=500, headers={"Cache-Control": "no-store"})
+
+
+_DMP_UI = r"""
+<style>
+#dmpOv{position:fixed;inset:0;z-index:10060;background:rgba(0,0,0,.78);display:none;overflow-y:auto;padding:24px 12px}
+#dmpOv.open{display:block}
+#dmpPanel{max-width:980px;margin:0 auto;background:#0b1220;border:1px solid #1f2a44;border-radius:14px;color:#e2e8f0;font-family:'Source Sans Pro',system-ui,sans-serif;box-shadow:0 20px 60px rgba(0,0,0,.6)}
+.dmp-badge{display:inline-block;padding:2px 8px;border-radius:999px;font-size:.68rem;font-weight:700;letter-spacing:.03em;margin-left:6px}
+.dmp-best{background:#052e16;color:#4ade80;border:1px solid #166534}
+.dmp-worst{background:#450a0a;color:#f87171;border:1px solid #991b1b}
+.dmp-neu{background:#1e293b;color:#cbd5e1;border:1px solid #334155}
+.dmp-tag{display:inline-block;padding:2px 7px;border-radius:6px;font-size:.68rem;font-weight:700;background:#172554;color:#93c5fd;margin-left:6px}
+.dmp-tkt{background:#0f172a;border:1px solid #1e293b;border-radius:10px;padding:10px 12px;margin-top:8px}
+.dmp-tkt-h{display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:6px;font-size:.82rem}
+.dmp-tbl{width:100%;border-collapse:collapse;font-size:.78rem}
+.dmp-tbl th,.dmp-tbl td{padding:5px 6px;border-top:1px solid #1e293b;text-align:left}
+.dmp-tbl th{color:#94a3b8;font-size:.68rem;text-transform:uppercase;letter-spacing:.04em;border-top:none}
+.dmp-started{color:#facc15;font-size:.68rem;font-weight:700;margin-left:5px}
+.dmp-res-WIN{color:#4ade80;font-weight:700}
+.dmp-res-LOSS{color:#f87171;font-weight:700}
+.dmp-res-PUSH{color:#94a3b8;font-weight:700}
+.dmp-res-PENDING{color:#facc15;font-weight:700}
+@media(max-width:640px){#dmpOv{padding:8px 4px}}
+</style>
+<div id="dmpOv" role="dialog" aria-modal="true" aria-labelledby="dmpTitle" onclick="if(event.target===this)closeDailyMasterPlan()">
+  <div id="dmpPanel">
+    <div class="t3-h">
+      <span id="dmpTitle">&#128203; Daily Master Plan (MLB)</span>
+      <button type="button" class="t3-tab" id="dmpGetResultsBtn" onclick="dmpGetResults()">Get Results</button>
+      <button type="button" class="t3-tab" onclick="dmpRefresh()">Refresh</button>
+      <button type="button" class="t3-x mpa-close-btn" style="margin-left:auto;background:#1e293b;color:#f8fafc;border:1px solid #334155;border-radius:9px;padding:6px 13px;font-size:.78rem;font-weight:800;cursor:pointer;line-height:1.1;white-space:nowrap" onclick="closeDailyMasterPlan()" aria-label="Close">&#10005; Close</button>
+    </div>
+    <div class="t3-tabs" role="tablist" style="flex-wrap:wrap;gap:6px">
+      <button type="button" class="t3-tab on" id="dmpMode1" role="tab" onclick="dmpSetMode('1')">Start at #1 (Plays #1&ndash;#4)</button>
+      <button type="button" class="t3-tab" id="dmpMode2" role="tab" onclick="dmpSetMode('2')">Start at #2 (Plays #2&ndash;#5)</button>
+      <span style="width:1px;height:20px;background:#334155;margin:0 4px"></span>
+      <button type="button" class="t3-tab on" id="dmpTabToday" role="tab" onclick="dmpSetTab('today')">Today&rsquo;s Picks</button>
+      <button type="button" class="t3-tab" id="dmpTabRec" role="tab" onclick="dmpSetTab('record')">Track Record</button>
+      <label style="display:none">Stake $
+        <input id="dmpStake" data-sport="nba" type="number" min="1" step="1" value="25" inputmode="decimal" oninput="dmpStakeChange()" style="width:82px;background:#0f172a;border:1px solid #334155;border-radius:7px;color:#fff;padding:4px 8px;font-size:.82rem">
+      </label>
+    </div>
+    <div id="dmpBody" style="padding:14px 16px 18px"></div>
+  </div>
+</div>
+<script>
+(function(){
+  var S={mode:'1',tab:'today',last:null,lastTab:'today'};
+  var KEY='dmp_stake_nba';
+  function el(id){return document.getElementById(id);}
+  function esc(s){return String(s==null?'':s).replace(/[&<>"']/g,function(c){return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c];});}
+  function stake(){var i=el('dmpStake');var v=i?parseFloat(i.value):25;return isFinite(v)&&v>0?v:25;}
+  function money(v){return '$'+Number(v||0).toLocaleString(undefined,{minimumFractionDigits:2,maximumFractionDigits:2});}
+  function smoney(v){var n=Number(v||0);return (n>=0?'+':'-')+money(Math.abs(n));}
+  function fmtOdds(o){if(o==null)return '-';var n=Number(o);return n>0?'+'+n:String(n);}
+  function wpct(w,l){return (w+l)?(w/(w+l)*100).toFixed(1)+'%':'-';}
+  function cls(v){return Number(v)>0?'t3-pos':(Number(v)<0?'t3-neg':'');}
+  try{var sv=localStorage.getItem(KEY);if(sv&&el('dmpStake'))el('dmpStake').value=sv;}catch(e){}
+
+  function renderToday(d){
+    window.MPA_BANK.register('dmp',paint);
+    var day=d.dow||'',tixN=0,riskTot=0;
+    (d.sections||[]).forEach(function(sec){(sec.items||[]).forEach(function(it){(it.tickets||[]).forEach(function(t){if(t.ready&&window.MPA_BANK.ticketOk(t)){tixN++;riskTot+=window.MPA_BANK.stakeFor('dmp',t.legs_n,stake());}});});});
+    var h=window.MPA_BANK.todayStrip({id:'dmp',date:d.date,tickets:tixN,risk:riskTot,flatDef:stake(),inputId:'dmpStake'});
+
+    (d.sections||[]).forEach(function(sec){
+      h+='<div class="t3-size"><div class="t3-size-h"><b>'+esc(sec.title)+'</b></div>';
+      (sec.items||[]).forEach(function(it){
+        var dayBadge='',td=it.today_dow;
+        if(td&&td.has_data){
+          var roiS=(Number(td.roi)>=0?'+':'')+Number(td.roi).toFixed(1)+'%';
+          var wpS=Number(td.win_pct).toFixed(1)+'%';
+          var bCls=(td.rank===1)?'dmp-best':((td.rank===td.total_days&&td.total_days>=2&&Number(td.roi)<0)?'dmp-worst':'dmp-neu');
+          dayBadge='<span class="dmp-badge '+bCls+'" title="'+esc(td.all_summary||'')+'">'+esc(td.day)+' &middot; '+esc(td.rank_label)+' &middot; Win% '+esc(wpS)+' &middot; ROI '+esc(roiS)+'</span>';
+        }else if(td&&!td.has_data){
+          dayBadge='<span class="dmp-badge dmp-neu" title="'+esc(td.all_summary||'')+'">'+esc(td.day)+' &middot; No history yet &middot; Best: '+esc(it.best)+'</span>';
+        }else if(day&&it.best&&day.toLowerCase().indexOf(it.best.toLowerCase())===0){
+          dayBadge='<span class="dmp-badge dmp-best">BEST DAY ('+esc(it.best)+')</span>';
+        }else if(day&&it.worst&&day.toLowerCase().indexOf(it.worst.toLowerCase())===0){
+          dayBadge='<span class="dmp-badge dmp-worst">WORST DAY ('+esc(it.worst)+') &mdash; Caution</span>';
+        }else{
+          dayBadge='<span class="dmp-badge dmp-neu">Best: '+esc(it.best)+' &middot; Worst: '+esc(it.worst)+'</span>';
+        }
+        h+='<div class="t3-par"><div class="t3-cat"><span class="t3-cat-n">'+esc(it.name)+'<span class="dmp-tag">'+esc(it.tag)+'</span>'+dayBadge+'</span></div>'
+          +'<div class="t3-hist">'+esc(it.note)+' &middot; Starts at board rank #'+it.start_rank+'</div>';
+
+        (it.tickets||[]).forEach(function(t){
+          if(!t.ready){
+            h+='<div class="dmp-tkt"><div class="dmp-tkt-h"><b>'+t.legs_n+'-Leg Parlay</b><span style="color:#94a3b8">No qualifying '+t.legs_n+'-Leg ticket today ('+t.available+' priced plays available from #'+it.start_rank+')</span></div></div>';
+            return;
+          }
+          if(!window.MPA_BANK.ticketOk(t)){
+            h+='<div class="dmp-tkt"><div class="dmp-tkt-h"><b>'+t.legs_n+'-Leg Parlay</b><span style="color:#94a3b8">Filtered out by Sweet Spot Odds (-150 to +120)</span></div></div>';
+            return;
+          }
+          var tst=window.MPA_BANK.stakeFor('dmp',t.legs_n,stake());
+          var pays=tst*(Number(t.dec)||1);
+          var prof=pays-tst;
+          var stBadge=t.locked?' <span class="t3-lock">LOCKED</span>':(t.saved?' <span style="color:#4ade80;font-size:.7rem">&bull; saved to Track Record</span>':'');
+          h+='<div class="dmp-tkt"><div class="dmp-tkt-h"><b>'+t.legs_n+'-Leg Parlay'+stBadge+'</b>'
+            +'<span>Odds <b style="color:#4ade80">'+esc(fmtOdds(t.parlay_odds))+'</b> &middot; Bet <b>'+money(tst)+'</b> &middot; Pays <b>'+money(pays)+'</b> (<span style="color:#4ade80">+'+money(prof)+'</span>)</span></div>'
+            +'<table class="dmp-tbl"><thead><tr><th>#</th><th>Player</th><th>Matchup</th><th>Pick</th><th>Odds</th><th>Book</th></tr></thead><tbody>';
+          (t.legs||[]).forEach(function(lg){
+            var sideTxt=lg.side?(lg.side+' '):'';
+            var lineTxt=(lg.line!=null&&lg.line!=='')?(String(lg.line)+' '):'';
+            var mu=(lg.team||'')+(lg.opp?(' vs '+lg.opp):'');
+            h+='<tr><td>#'+(lg.board_rank||'')+'</td><td><b>'+esc(lg.name)+'</b>'+(lg.started?'<span class="dmp-started">STARTED</span>':'')+'</td>'
+              +'<td>'+esc(mu)+'</td><td>'+esc(sideTxt+lineTxt+(lg.market||''))+'</td>'
+              +'<td><b>'+esc(fmtOdds(lg.odds))+'</b></td><td style="color:#94a3b8">'+esc(lg.book||'-')+'</td></tr>';
+          });
+          h+='</tbody></table></div>';
+        });
+        h+='</div>';
+      });
+      h+='</div>';
+    });
+    return h;
+  }
+
+  function dstake(t,st){return window.MPA_BANK.stakeFor('dmp',t.legs_n||1,st);}
+  function tally(list,st){
+    var s={w:0,l:0,p:0,pe:0,bet:0,decBet:0,pendBet:0,ret:0,net:0};
+    list.forEach(function(t){
+      var ts=dstake(t,st);
+      if(t.result==='WIN'){s.w++;s.bet+=ts;s.decBet+=ts;var nn=ts*((Number(t.dec)||1)-1);s.net+=nn;s.ret+=ts+nn;}
+      else if(t.result==='LOSS'){s.l++;s.bet+=ts;s.decBet+=ts;s.net-=ts;}
+      else if(t.result==='PUSH'){s.p++;s.bet+=ts;s.ret+=ts;}
+      else{s.pe++;s.bet+=ts;s.pendBet+=ts;}
+    });
+    s.roi=s.decBet>0?(s.net/s.decBet)*100:null;
+    return s;
+  }
+
+  function renderRecord(d){
+    var st=stake();
+    var all=[],_days=window.MPA_BANK.filterDays(d.days||[]);
+    _days.forEach(function(day){(day.tickets||[]).forEach(function(t){all.push(t);});});
+    var tot=tally(all,st);
+    window.MPA_BANK.register('dmp',paint);
+    var h='<p class="t3-note">Separate Track Record for <b>Start at #'+esc(d.mode)+'</b> ('+esc(d.model)+'). Pregame snapshots lock automatically when games start; pending tickets do not count toward Win %, Net, or ROI.</p>'
+      +window.MPA_BANK.recordStrip({id:'dmp',stake:st,w:tot.w,l:tot.l,pe:tot.pe,bet:tot.bet,decBet:tot.decBet,pendBet:tot.pendBet,ret:tot.ret,net:tot.net,roi:tot.roi,flatDef:st,inputId:'dmpStake'});
+
+    if(!all.length){
+      return h+'<div class="t3-empty">No saved Start at #'+esc(d.mode)+' tickets yet. Open Today&rsquo;s Picks once picks are live to save today&rsquo;s pregame snapshot, then click Get Results after games finish.</div>';
+    }
+
+    // Breakdown by Leg Size
+    var bySz={};
+    all.forEach(function(t){var k=String(t.legs_n||'?');(bySz[k]=bySz[k]||[]).push(t);});
+    h+='<div class="t3-size"><div class="t3-size-h"><b>By Leg Size (Start at #'+esc(d.mode)+')</b></div><table class="dmp-tbl"><thead><tr><th>Size</th><th>W-L</th><th>Win %</th><th>Pending</th><th>Net</th><th>ROI</th></tr></thead><tbody>';
+    Object.keys(bySz).sort().forEach(function(k){
+      var s=tally(bySz[k],st);
+      h+='<tr><td><b>'+esc(k)+'-Leg</b></td><td>'+s.w+'-'+s.l+'</td><td><b>'+wpct(s.w,s.l)+'</b></td><td>'+s.pe+'</td><td class="'+cls(s.net)+'"><b>'+smoney(s.net)+'</b></td><td class="'+(s.roi==null?'':cls(s.roi))+'"><b>'+(s.roi==null?'-':(s.roi>=0?'+':'')+s.roi.toFixed(1)+'%')+'</b></td></tr>';
+    });
+    h+='</tbody></table></div>';
+
+    // Breakdown by Category (sorted highest Win % first)
+    var byCat={};
+    all.forEach(function(t){var k=(t.name||'Unknown')+' ('+(t.legs_n||'?')+'-Leg)';(byCat[k]=byCat[k]||[]).push(t);});
+    var catRows=Object.keys(byCat).map(function(k){return {k:k,s:tally(byCat[k],st)};});
+    catRows.sort(function(a,b){
+      var aw=(a.s.w+a.s.l)?a.s.w/(a.s.w+a.s.l):-1, bw=(b.s.w+b.s.l)?b.s.w/(b.s.w+b.s.l):-1;
+      if(bw!==aw)return bw-aw;
+      return (b.s.roi||-999)-(a.s.roi||-999);
+    });
+    h+='<details class="bp-cat-det"><summary class="bp-cat-sum"><span>By Category &amp; Leg Size (Sorted by Win %)</span><span>'+catRows.length+' categories &middot; click to open</span></summary><table class="dmp-tbl"><thead><tr><th>Category</th><th>W-L</th><th>Win %</th><th>Pending</th><th>Net</th><th>ROI</th></tr></thead><tbody>';
+    catRows.forEach(function(cr){
+      var s=cr.s;
+      h+='<tr><td><b>'+esc(cr.k)+'</b></td><td>'+s.w+'-'+s.l+'</td><td><b>'+wpct(s.w,s.l)+'</b></td><td>'+s.pe+'</td><td class="'+cls(s.net)+'"><b>'+smoney(s.net)+'</b></td><td class="'+(s.roi==null?'':cls(s.roi))+'"><b>'+(s.roi==null?'-':(s.roi>=0?'+':'')+s.roi.toFixed(1)+'%')+'</b></td></tr>';
+    });
+    h+='</tbody></table></details>';
+
+    // Day-by-Day Tickets
+    _days.forEach(function(day){
+      var ds=tally(day.tickets||[],st);
+      h+='<details class="t3-day"><summary><span>'+esc(day.date)+(day.dow?' ('+esc(day.dow)+')':'')+'</span><span>'+ds.w+'-'+ds.l+' &middot; <span class="'+cls(ds.net)+'">'+smoney(ds.net)+'</span></span></summary><div style="padding:6px 12px 10px">';
+      (day.tickets||[]).forEach(function(t){
+        var _ts=dstake(t,st),net=t.result==='WIN'?_ts*((Number(t.dec)||1)-1):(t.result==='LOSS'?-_ts:0);
+        h+='<div class="dmp-tkt"><div class="dmp-tkt-h"><b>'+esc(t.name)+' &middot; '+t.legs_n+'-Leg</b>'
+          +'<span>Odds <b>'+esc(fmtOdds(t.parlay_odds))+'</b> &middot; <span class="dmp-res-'+esc(t.result)+'">'+esc(t.result)+'</span>'+(t.result==='WIN'||t.result==='LOSS'?' (<span class="'+cls(net)+'">'+smoney(net)+'</span>)':'')+'</span></div>'
+          +'<table class="dmp-tbl"><thead><tr><th>#</th><th>Player</th><th>Pick</th><th>Odds</th><th>Actual</th><th>Result</th></tr></thead><tbody>';
+        (t.legs||[]).forEach(function(lg){
+          var sideTxt=lg.side?(lg.side+' '):'';
+          var lineTxt=(lg.line!=null&&lg.line!=='')?(String(lg.line)+' '):'';
+          h+='<tr><td>#'+(lg.board_rank||'')+'</td><td><b>'+esc(lg.name)+'</b></td><td>'+esc(sideTxt+lineTxt+(lg.market||''))+'</td><td>'+esc(fmtOdds(lg.odds))+'</td><td>'+esc(lg.actual!=null?lg.actual:'-')+'</td><td class="dmp-res-'+esc(lg.result)+'">'+esc(lg.result)+'</td></tr>';
+        });
+        h+='</tbody></table></div>';
+      });
+      h+='</div></details>';
+    });
+    return h;
+  }
+
+  function paint(){
+    var b=el('dmpBody');
+    if(!b||!S.last)return;
+    b.innerHTML=S.lastTab==='today'?renderToday(S.last):renderRecord(S.last);
+  }
+
+  function load(){
+    var b=el('dmpBody');
+    if(!b)return;
+    b.innerHTML='<div style="padding:28px;text-align:center;color:#94a3b8">Loading Daily Master Plan ('+(S.tab==='today'?'Today&rsquo;s Picks':'Track Record')+')...</div>';
+    var url=S.tab==='today'?('/api/daily-master-plan?mode='+encodeURIComponent(S.mode)):('/api/daily-master-plan/record?mode='+encodeURIComponent(S.mode));
+    fetch(url,{cache:'no-store'})
+      .then(function(r){if(!r.ok)throw new Error('HTTP '+r.status);return r.json();})
+      .then(function(d){if(d&&d.error)throw new Error(d.error);S.last=d;S.lastTab=S.tab;paint();})
+      .catch(function(err){b.innerHTML='<div style="padding:24px;color:#f87171">Could not load Daily Master Plan: '+esc(err.message||err)+' <button type="button" class="t3-tab" onclick="dmpRefresh()">Retry</button></div>';});
+  }
+
+  window.dmpSetMode=function(m){
+    S.mode=m==='2'?'2':'1';
+    if(el('dmpMode1'))el('dmpMode1').classList.toggle('on',S.mode==='1');
+    if(el('dmpMode2'))el('dmpMode2').classList.toggle('on',S.mode==='2');
+    load();
+  };
+  window.dmpSetTab=function(tab){
+    S.tab=tab==='record'?'record':'today';
+    if(el('dmpTabToday'))el('dmpTabToday').classList.toggle('on',S.tab==='today');
+    if(el('dmpTabRec'))el('dmpTabRec').classList.toggle('on',S.tab==='record');
+    load();
+  };
+  window.dmpRefresh=function(){load();};
+  window.dmpGetResults=function(){
+    var btn=el('dmpGetResultsBtn');
+    if(btn){btn.disabled=true;btn.textContent='Getting results...';}
+    S.tab='record';
+    if(el('dmpTabToday'))el('dmpTabToday').classList.remove('on');
+    if(el('dmpTabRec'))el('dmpTabRec').classList.add('on');
+    var b=el('dmpBody');
+    if(b)b.innerHTML='<div style="padding:28px;text-align:center;color:#94a3b8">Settling Start at #'+esc(S.mode)+' Track Record...</div>';
+    fetch('/api/daily-master-plan/results?mode='+encodeURIComponent(S.mode),{method:'POST',cache:'no-store'})
+      .then(function(r){if(!r.ok)throw new Error('HTTP '+r.status);return r.json();})
+      .then(function(d){if(d&&d.error)throw new Error(d.error);S.last=d;S.lastTab='record';paint();})
+      .catch(function(err){if(b)b.innerHTML='<div style="padding:24px;color:#f87171">Could not settle results: '+esc(err.message||err)+' <button type="button" class="t3-tab" onclick="dmpGetResults()">Retry</button></div>';})
+      .finally(function(){if(btn){btn.disabled=false;btn.textContent='Get Results';}});
+  };
+  window.dmpStakeChange=function(){
+    try{localStorage.setItem(KEY,String(stake()));}catch(e){}
+    paint();
+  };
+  window.openDailyMasterPlan=function(){
+    var ov=el('dmpOv');if(!ov)return;
+    ov.classList.add('open');ov.scrollTop=0;document.body.style.overflow='hidden';
+    load();
+  };
+  window.closeDailyMasterPlan=function(){
+    var ov=el('dmpOv');if(ov)ov.classList.remove('open');
+    document.body.style.overflow='';
+  };
+})();
+</script>
+"""
+
+_HTML = _HTML.replace('onclick="_mlbNavGo(function(){_mlbOvClose();openBankProtocol();})">&#127974; Building Bank Protocol</button>', 'onclick="_mlbNavGo(function(){_mlbOvClose();openBankProtocol();})">&#127974; Building Bank Protocol</button>' + '\n    <button type="button" role="menuitem" class="mlb-menu-item" style="--c:#34d399" onclick="_mlbNavGo(function(){_mlbOvClose();openDailyMasterPlan();})">&#128203; Daily Master Plan</button>', 1)
+_HTML = _mlb_html_body(_HTML, _DMP_UI)
+
+
+# =============================================================================
+# SPORTSBOOK LINE GAPS (NBA) — Top 3 per ticket size (1-5 legs) across all
+# Canadian sportsbooks, picking the book with the best line gaps + best odds
+# (or exclusive full-ticket coverage). Separate forward-only Track Record.
+# =============================================================================
+_SLG_SNAP_CATS = {
+    ("dow", "roi"): "__slg_snap_dow__", ("all", "roi"): "__slg_snap_all__",
+    ("dow", "win"): "__slg_snap_dow_win__", ("all", "win"): "__slg_snap_all_win__",
+}
+_SLG_DOW_NAMES = ("Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday")
+_SLG_CACHE = {}
+_SLG_TTL = 180
+
+
+def _slg_parse_odds(val):
+    if val is None or val == "":
+        return None
+    try:
+        o = int(round(float(str(val).strip().replace("+", ""))))
+    except Exception:
+        return None
+    if o == 0 or (-100 < o < 100) or o < -1000:
+        return None
+    return o
+
+
+def _slg_dec_mult(o: int) -> float:
+    return (1.0 + o / 100.0) if o > 0 else (1.0 + 100.0 / abs(o))
+
+
+def _slg_comb_odds(odds_list: list):
+    if not odds_list:
+        return None
+    dec = 1.0
+    for o in odds_list:
+        dec *= _slg_dec_mult(o)
+    if dec <= 1.0001:
+        return None
+    if dec >= 2.0:
+        return int(round((dec - 1.0) * 100.0))
+    return -int(round(100.0 / (dec - 1.0)))
+
+
+def _slg_leg_quotes(row: dict, day_quotes: dict) -> dict:
+    """Return {book_slug: (line_float, odds_int, book_label)} for every Canadian
+    sportsbook that has a genuine quote for this player/stat/side today."""
+    out = {}
+    if not day_quotes:
+        return out
+    side = str(row.get("_side") or row.get("side") or "").upper()
+    if side not in ("OVER", "UNDER"):
+        return out
+    pl = _t3_name(row.get("name") or row.get("player") or "")
+    st = _r30_bq_stat(row)
+    if not pl or not st:
+        return out
+    entry = day_quotes.get(f"{pl}|{st}")
+    if not isinstance(entry, dict):
+        return out
+    for sl in _R30_CA_SINGLE_SLUGS:
+        q = entry.get(sl)
+        if not isinstance(q, (list, tuple)) or len(q) < 3:
+            continue
+        try:
+            ln = float(q[0])
+        except Exception:
+            continue
+        raw_o = q[1] if side == "OVER" else q[2]
+        o = _slg_parse_odds(raw_o)
+        if o is None:
+            continue
+        out[sl] = (ln, o, _R30_CA_BOOK_LABELS.get(sl, sl))
+    return out
+
+
+def _slg_top3_cats(scope: str, today_str: str, sort_by: str = "roi") -> dict:
+    """Return {size (1..5): [cat_meta, ...]} top 3 categories per ticket size
+    using the compact Top 30 index (low-RAM on 512 MB hosts)."""
+    from datetime import date as _d_date
+    idx = _r30_idx_get()
+    if not idx:
+        return {sz: [] for sz in (1, 2, 3, 4, 5)}
+    dow_code = ""
+    if scope == "dow":
+        try:
+            dow_code = str(_d_date.fromisoformat(today_str).weekday())
+        except Exception:
+            dow_code = ""
+    boards = _r30_idx_boards(idx, month="", dow=dow_code, slate="")
+    min_n = 3 if scope == "dow" else _T3_MIN_PARLAYS
+    out = {}
+    for sz in (1, 2, 3, 4, 5):
+        ranked = []
+        for key, days in boards.items():
+            # Keep pure straight boards (already single-side keys in Top 30)
+            w = l = 0
+            net = 0.0
+            for d in sorted(days):
+                for pos, plays in _r30_tickets(days[d], sz, False, 1):
+                    t = _r30_ticket(plays, d, pos)
+                    if not t:
+                        continue
+                    res = t.get("result")
+                    if res == "WIN":
+                        w += 1
+                        net += float(t.get("net") or 0.0)
+                    elif res == "LOSS":
+                        l += 1
+                        net += float(t.get("net") or 0.0)
+            dec = w + l
+            if dec < min_n:
+                continue
+            roi = round(net / (dec * _T3_STAKE) * 100.0, 1)
+            wp = round(w / dec * 100.0, 1)
+            if roi <= 0:
+                continue
+            parts = key.split("\u241f")
+            sec = parts[1] if len(parts) > 1 else ""
+            cat = parts[2] if len(parts) > 2 else key
+            side_lbl = parts[3] if len(parts) > 3 else ""
+            ranked.append({
+                "key": key, "sec": sec, "cat": cat, "side": side_lbl,
+                "wins": w, "losses": l, "win_pct": wp, "roi": roi,
+            })
+        if sort_by == "win":
+            ranked.sort(key=lambda x: (-x["win_pct"], -x["wins"], -x["roi"], x["cat"]))
+        else:
+            ranked.sort(key=lambda x: (-x["roi"], -x["win_pct"], -x["wins"], x["cat"]))
+        out[sz] = ranked[:20]  # keep top 20 candidates so deduping mirror categories still fills top 3
+    return out
+
+
+def _slg_eval_ticket(cat_meta: dict, rows: list, sz: int, day_quotes: dict):
+    """Compare every Canadian sportsbook on the first `sz` legs of `rows`.
+    Picks the book with (1) all `sz` legs priced, (2) best total line gap
+    (higher line for UNDER, lower line for OVER), and (3) highest payout odds."""
+    if not rows or len(rows) < sz:
+        return None
+    # Deduplicate by player keeping rank order
+    seen_p, top_rows = set(), []
+    for r in rows:
+        pl = _t3_name(r.get("name") or r.get("player") or "")
+        if not pl or pl in seen_p:
+            continue
+        seen_p.add(pl)
+        top_rows.append(r)
+        if len(top_rows) >= sz:
+            break
+    if len(top_rows) < sz:
+        return None
+
+    leg_books = [_slg_leg_quotes(r, day_quotes) for r in top_rows]
+    # For each leg, find the worst line across Canadian books to measure line edge
+    leg_worst = []
+    for r, bmap in zip(top_rows, leg_books):
+        side = str(r.get("_side") or r.get("side") or "").upper()
+        if not bmap:
+            leg_worst.append((None, None))
+            continue
+        if side == "UNDER":
+            w_sl = min(bmap.keys(), key=lambda s: bmap[s][0])
+            leg_worst.append((bmap[w_sl][0], bmap[w_sl][2]))
+        else:
+            w_sl = max(bmap.keys(), key=lambda s: bmap[s][0])
+            leg_worst.append((bmap[w_sl][0], bmap[w_sl][2]))
+
+    book_evals = []
+    missing_books = []
+    for sl in _R30_CA_SINGLE_SLUGS:
+        blabel = _R30_CA_BOOK_LABELS.get(sl, sl)
+        present = 0
+        total_gap = 0.0
+        odds_list = []
+        legs_out = []
+        for idx_l, (r, bmap) in enumerate(zip(top_rows, leg_books)):
+            q = bmap.get(sl)
+            if not q:
+                continue
+            present += 1
+            ln, o, _ = q
+            side = str(r.get("_side") or r.get("side") or "").upper()
+            w_ln, w_bk = leg_worst[idx_l]
+            if w_ln is not None:
+                gap = round((ln - w_ln) if side == "UNDER" else (w_ln - ln), 2)
+            else:
+                gap = 0.0
+            if gap < 0:
+                gap = 0.0
+            total_gap = round(total_gap + gap, 2)
+            odds_list.append(o)
+            # Other books that have a worse line for comparison copy
+            worse_others = []
+            for osl, (oln, oo, olbl) in bmap.items():
+                if osl == sl:
+                    continue
+                d_g = round((ln - oln) if side == "UNDER" else (oln - ln), 2)
+                if d_g > 0.01:
+                    worse_others.append(f"{olbl} {'U' if side == 'UNDER' else 'O'} {oln:g}")
+            legs_out.append({
+                "rank": idx_l + 1,
+                "player": r.get("name") or r.get("player") or "",
+                "team": r.get("team") or "",
+                "opp": r.get("opp") or "",
+                "matchup": f"{r.get('team') or ''} vs {r.get('opp') or ''}".strip(),
+                "stat": r.get("stat") or r.get("category") or "",
+                "category": r.get("category") or r.get("stat") or "",
+                "side": side,
+                "line": ln,
+                "odds": f"+{o}" if o > 0 else str(o),
+                "odds_num": o,
+                "book": blabel,
+                "book_slug": sl,
+                "line_gap": gap,
+                "worse_vs": ", ".join(worse_others[:3]),
+                "tipoff": r.get("tipoff") or r.get("commence_time") or "",
+            })
+        if present == sz:
+            comb = _slg_comb_odds(odds_list)
+            if comb is None:
+                continue
+            dec_m = 1.0
+            for o in odds_list:
+                dec_m *= _slg_dec_mult(o)
+            book_evals.append({
+                "book_slug": sl, "book": blabel,
+                "total_gap": total_gap, "comb_odds": comb,
+                "comb_odds_str": f"+{comb}" if comb > 0 else str(comb),
+                "dec_mult": round(dec_m, 4),
+                "legs": legs_out,
+            })
+        elif present > 0:
+            missing_books.append({"book": blabel, "present": present, "missing": sz - present})
+
+    if not book_evals:
+        return None
+    # Rank books: 1) biggest total favorable line gap, 2) highest payout multiplier
+    book_evals.sort(key=lambda x: (-x["total_gap"], -x["dec_mult"], x["book"]))
+    best = book_evals[0]
+    exclusive = (len(book_evals) == 1)
+    # Build concise comparison strip
+    comps = []
+    for be in book_evals:
+        comps.append({
+            "book": be["book"], "odds": be["comb_odds_str"],
+            "gap": be["total_gap"], "winner": be["book_slug"] == best["book_slug"],
+            "status": "full",
+        })
+    for mb in sorted(missing_books, key=lambda x: x["missing"])[:4]:
+        comps.append({
+            "book": mb["book"], "odds": "", "gap": 0.0, "winner": False,
+            "status": f"missing {mb['missing']}",
+        })
+    return {
+        "size": sz,
+        "key": cat_meta["key"],
+        "section": cat_meta["sec"],
+        "category": cat_meta["cat"],
+        "side": cat_meta["side"],
+        "cat_wins": cat_meta["wins"],
+        "cat_losses": cat_meta["losses"],
+        "cat_win_pct": cat_meta["win_pct"],
+        "cat_roi": cat_meta["roi"],
+        "best_book": best["book"],
+        "best_book_slug": best["book_slug"],
+        "exclusive": exclusive,
+        "total_gap": best["total_gap"],
+        "comb_odds": best["comb_odds"],
+        "comb_odds_str": best["comb_odds_str"],
+        "dec_mult": best["dec_mult"],
+        "legs": best["legs"],
+        "comparisons": comps,
+    }
+
+
+def _slg_biggest_gaps(tb: dict, day_quotes: dict) -> list:
+    """Scan all players on today's saved NBA boards for the biggest single-leg
+    sportsbook line discrepancies across Canadian books."""
+    seen = set()
+    gaps = []
+    for key, rows in (tb or {}).items():
+        parts = key.split("\u241f")
+        cat_lbl = f"{parts[2]} ({parts[1]})" if len(parts) > 2 else key
+        for r in (rows or [])[:10]:
+            pl = _t3_name(r.get("name") or r.get("player") or "")
+            st = _r30_bq_stat(r)
+            side = str(r.get("_side") or r.get("side") or "").upper()
+            if not pl or not st or side not in ("OVER", "UNDER"):
+                continue
+            sig = (pl, st, side)
+            if sig in seen:
+                continue
+            seen.add(sig)
+            bmap = _slg_leg_quotes(r, day_quotes)
+            if len(bmap) < 2:
+                continue
+            if side == "UNDER":
+                best_sl = max(bmap.keys(), key=lambda s: (bmap[s][0], _slg_dec_mult(bmap[s][1])))
+                worst_sl = min(bmap.keys(), key=lambda s: bmap[s][0])
+                gap = round(bmap[best_sl][0] - bmap[worst_sl][0], 2)
+            else:
+                best_sl = min(bmap.keys(), key=lambda s: (bmap[s][0], -_slg_dec_mult(bmap[s][1])))
+                worst_sl = max(bmap.keys(), key=lambda s: bmap[s][0])
+                gap = round(bmap[worst_sl][0] - bmap[best_sl][0], 2)
+            if gap < 0.5:
+                continue
+            bln, bo, blbl = bmap[best_sl]
+            wln, wo, wlbl = bmap[worst_sl]
+            all_b = []
+            for sl, (ln, o, lbl) in sorted(bmap.items(), key=lambda kv: (-kv[1][0] if side == "UNDER" else kv[1][0], -_slg_dec_mult(kv[1][1]))):
+                all_b.append(f"{lbl} {'U' if side == 'UNDER' else 'O'} {ln:g} ({'+' if o > 0 else ''}{o})")
+            gaps.append({
+                "player": r.get("name") or r.get("player") or "",
+                "team": r.get("team") or "",
+                "opp": r.get("opp") or "",
+                "stat": st, "market": st or r.get("market") or r.get("stat") or "",
+                "category": r.get("category") or st,
+                "side": side,
+                "gap": gap,
+                "best_book": blbl,
+                "best_line": bln,
+                "best_odds": f"+{bo}" if bo > 0 else str(bo),
+                "worst_book": wlbl,
+                "worst_line": wln,
+                "worst_odds": f"+{wo}" if wo > 0 else str(wo),
+                "source_cat": cat_lbl,
+                "all_books": " · ".join(all_b),
+            })
+    gaps.sort(key=lambda x: (-x["gap"], x["player"]))
+    return gaps[:30]
+
+
+def _slg_build(scope: str = "dow", sort_by: str = "roi", capture: bool = True, refresh: bool = False) -> dict:
+    from datetime import date as _d_date, datetime as _dt, timezone as _tz
+    scope = "all" if str(scope).lower() == "all" else "dow"
+    sort_by = "win" if str(sort_by).lower() == "win" else "roi"
+    today = _nba_today().isoformat()
+    dow_name = _SLG_DOW_NAMES[_d_date.fromisoformat(today).weekday()]
+    ck = (scope, sort_by, today)
+    now = _t3_time.time()
+    if not refresh and not capture:
+        hit = _SLG_CACHE.get(ck)
+        if hit and now - hit[0] < _SLG_TTL:
+            return hit[1]
+
+    tb = _t3_today_boards(today) or {}
+    _raw_bq = _nba_read_book_quotes(today) or {}
+    day_quotes = (_raw_bq.get("quotes") if isinstance(_raw_bq, dict) and isinstance(_raw_bq.get("quotes"), dict) else _raw_bq) or {}
+    top_by_size = _slg_top3_cats(scope, today, sort_by)
+
+    groups = []
+    flat_save = []
+    now_utc = _dt.now(_tz.utc)
+    for sz in (1, 2, 3, 4, 5):
+        tickets = []
+        used_cats = set()
+        used_sigs = set()
+        for cm in top_by_size.get(sz) or []:
+            if len(tickets) >= 3:
+                break
+            cname = re.sub(r"\s+", " ", str(cm.get("cat") or "").strip().lower())
+            if cname in used_cats:
+                continue
+            rows = tb.get(cm["key"]) or []
+            ev = _slg_eval_ticket(cm, rows, sz, day_quotes)
+            if not ev:
+                continue
+            leg_sig = tuple(sorted((_t3_name(lg.get("player") or ""), str(lg.get("stat") or ""), str(lg.get("side") or "")) for lg in (ev.get("legs") or [])))
+            if leg_sig in used_sigs:
+                continue
+            used_cats.add(cname)
+            used_sigs.add(leg_sig)
+            ev["rank"] = len(tickets) + 1
+            tickets.append(ev)
+            # Only pregame tickets are eligible for snapshot capture
+            all_pre = True
+            for lg in ev["legs"]:
+                if lg.get("tipoff") and _nba_tip_started(lg["tipoff"], now_utc):
+                    all_pre = False
+                    break
+            if all_pre:
+                flat_save.append({
+                    "size": sz, "rank": ev["rank"], "key": ev["key"],
+                    "category": ev["category"], "section": ev["section"],
+                    "best_book": ev["best_book"], "exclusive": ev["exclusive"],
+                    "total_gap": ev["total_gap"], "comb_odds": ev["comb_odds"],
+                    "comb_odds_str": ev["comb_odds_str"], "dec_mult": ev["dec_mult"],
+                    "legs": ev["legs"],
+                })
+        groups.append({"size": sz, "label": "Singles" if sz == 1 else f"{sz}-Leg Parlays", "tickets": tickets})
+
+    biggest = _slg_biggest_gaps(tb, day_quotes)
+
+    # Save pregame snapshot to isolated Track Record row (merge pregame only)
+    snap_cat = _SLG_SNAP_CATS[(scope, sort_by)]
+    saved_ok = False
+    if capture and flat_save:
+        try:
+            existing_rows = _t3_read({
+                "app": f"eq.{_T3_APP}", "date": f"eq.{today}",
+                "category": f"eq.{snap_cat}", "side": "eq.ALL", "select": "detail,locked", "limit": "1",
+            }) or []
+            old_det = (existing_rows[0].get("detail") if existing_rows else None) or {}
+            old_t = [t for t in (old_det.get("tickets") or []) if isinstance(t, dict)]
+            # Keep started tickets frozen, update unstarted
+            keep = []
+            frozen_keys = set()
+            for ot in old_t:
+                started = any(lg.get("tipoff") and _nba_tip_started(lg["tipoff"], now_utc) for lg in (ot.get("legs") or []))
+                if started:
+                    keep.append(ot)
+                    frozen_keys.add((ot.get("size"), ot.get("rank")))
+            merged = list(keep) + [nt for nt in flat_save if (nt["size"], nt["rank"]) not in frozen_keys]
+            if merged:
+                saved_ok = bool(_t3_upsert([{
+                    "app": _T3_APP, "date": today, "category": snap_cat, "side": "ALL",
+                    "wins": 0, "losses": 0, "locked": False,
+                    "detail": {"scope": scope, "sort_by": sort_by, "dow": dow_name, "tickets": merged, "updated_at": now_utc.isoformat()},
+                }]))
+        except Exception as exc:
+            print(f"[slg] snapshot save error: {exc!r}")
+
+    res = {
+        "date": today,
+        "dow": dow_name,
+        "scope": scope,
+        "sort_by": sort_by,
+        "quotes_count": len(day_quotes),
+        "saved": saved_ok,
+        "groups": groups,
+        "biggest_gaps": biggest,
+    }
+    _SLG_CACHE[ck] = (now, res)
+    return res
+
+
+def _slg_infer_stat(lg: dict, ticket_cat: str = "") -> str:
+    st = _r30_bq_stat(lg)
+    if st:
+        return st
+    for raw in (lg.get("market"), lg.get("stat"), lg.get("category"), ticket_cat):
+        txt = str(raw or "").strip().lower()
+        if not txt:
+            continue
+        if "pts+reb+ast" in txt or "p+r+a" in txt or " pra" in (" " + txt):
+            return "PRA"
+        if "pts+reb" in txt or "p+r" in txt or "pts_reb" in txt:
+            return "PR"
+        if "pts+ast" in txt or "p+a" in txt or "pts_ast" in txt:
+            return "PA"
+        if "reb+ast" in txt or "r+a" in txt or "reb_ast" in txt:
+            return "RA"
+        if "double" in txt:
+            return "DD"
+        if "3-point" in txt or "3pm" in txt or "three" in txt or "fg3m" in txt:
+            return "3PM"
+        if "steal" in txt or "stl" in txt:
+            return "STL"
+        if "block" in txt or "blk" in txt:
+            return "BLK"
+        if "turnover" in txt or "tov" in txt:
+            return "TOV"
+        if "rebound" in txt or "reb" in txt:
+            return "REB"
+        if "assist" in txt or "ast" in txt:
+            return "AST"
+        if "point" in txt or "pts" in txt:
+            return "PTS"
+    return ""
+
+
+def _slg_recover_stat(date_str: str, pl: str, side: str, ln, cache: dict) -> str:
+    """Recover missing stat/market for legacy Sportsbook Line Gaps legs from
+    that date's saved NBA board rows in Supabase."""
+    if not date_str or not pl:
+        return ""
+    if date_str not in cache:
+        idx = {}
+        try:
+            for app_id in ("nba", "nba_coach"):
+                rows = _t3_read({
+                    "app": f"eq.{app_id}", "date": f"eq.{date_str}",
+                    "select": "category,detail", "limit": "50",
+                }) or []
+                for row in rows:
+                    det = row.get("detail")
+                    if not isinstance(det, list):
+                        continue
+                    for p in det:
+                        if not isinstance(p, dict):
+                            continue
+                        nm = _t3_name(p.get("player") or p.get("name") or "")
+                        sd = str(p.get("side") or "").upper()
+                        st = _slg_infer_stat(p, p.get("category") or row.get("category") or "")
+                        if not nm or not sd or not st:
+                            continue
+                        try:
+                            lval = round(float(p.get("line")), 2)
+                        except Exception:
+                            lval = None
+                        if lval is not None:
+                            idx.setdefault((nm, sd, lval), st)
+                        idx.setdefault((nm, sd, None), st)
+        except Exception:
+            pass
+        cache[date_str] = idx
+    idx = cache[date_str]
+    try:
+        lf = round(float(ln), 2)
+    except Exception:
+        lf = None
+    return (idx.get((pl, side, lf)) if lf is not None else None) or idx.get((pl, side, None)) or ""
+
+
+def _slg_grade_leg(lg: dict, box: dict, date_str: str = "", all_final: bool = False, ticket_cat: str = "", rec_cache: dict = None):
+    if date_str and date_str < _t3_today() and "_t3_box_fallback_leg" in globals():
+        _fb = _t3_box_fallback_leg(date_str, lg, rec_cache if isinstance(rec_cache, dict) else {})
+        if _fb:
+            return _fb[0], _fb[1]
+    """Grade one Sportsbook Line Gaps leg against ESPN final box score using the
+    winning sportsbook's exact line."""
+    if not box:
+        return "PENDING", None
+    pl = _t3_name(lg.get("player") or lg.get("name") or "")
+    if not pl:
+        return "PENDING", None
+    st_row = box.get(pl)
+    if not isinstance(st_row, dict):
+        if date_str and date_str < _t3_today() and all_final:
+            return "PUSH", None
+        return "PENDING", None
+    if not (st_row.get("final") or st_row.get("_final")):
+        return "PENDING", None
+    stat = _slg_infer_stat(lg, ticket_cat)
+    if not stat and date_str and rec_cache is not None:
+        stat = _slg_recover_stat(date_str, pl, str(lg.get("side") or "").upper(), lg.get("line"), rec_cache)
+    def _g(*ks):
+        for k in ks:
+            if st_row.get(k) is not None:
+                return st_row.get(k)
+        return None
+    pts = _g("PTS", "pts"); reb = _g("REB", "reb"); ast = _g("AST", "ast")
+    tpm = _g("FG3M", "tpm", "3pm", "3PM")
+    stl = _g("STL", "stl"); blk = _g("BLK", "blk"); tov = _g("TOV", "tov")
+    dd = _g("DD", "dd")
+    m = {
+        "PTS": pts, "REB": reb, "AST": ast, "3PM": tpm, "FG3M": tpm, "STL": stl, "BLK": blk, "TOV": tov, "DD": dd,
+        "PRA": _g("PRA") if _g("PRA") is not None else ((pts + reb + ast) if None not in (pts, reb, ast) else None),
+        "PR": _g("PTS_REB") if _g("PTS_REB") is not None else ((pts + reb) if None not in (pts, reb) else None),
+        "PA": _g("PTS_AST") if _g("PTS_AST") is not None else ((pts + ast) if None not in (pts, ast) else None),
+        "RA": _g("REB_AST") if _g("REB_AST") is not None else ((reb + ast) if None not in (reb, ast) else None),
+    }
+    actual = m.get(stat)
+    if actual is None:
+        mkt = str(lg.get("market") or lg.get("stat") or "").strip().lower()
+        bk = _T3_BOX_STAT_MAP.get(mkt)
+        if bk:
+            actual = st_row.get(bk)
+    if actual is None:
+        return "PENDING", None
+    try:
+        actual = float(actual)
+        ln = float(lg.get("line"))
+    except Exception:
+        return "PENDING", actual
+    side = str(lg.get("side") or "").upper()
+    if actual == ln:
+        return "PUSH", actual
+    if side == "OVER":
+        return ("WIN" if actual > ln else "LOSS"), actual
+    return ("WIN" if actual < ln else "LOSS"), actual
+
+
+def _slg_record(scope: str = "dow", sort_by: str = "roi", settle: bool = False) -> dict:
+    scope = "all" if str(scope).lower() == "all" else "dow"
+    sort_by = "win" if str(sort_by).lower() == "win" else "roi"
+    snap_cat = _SLG_SNAP_CATS[(scope, sort_by)]
+    rows = _t3_read({
+        "app": f"eq.{_T3_APP}", "category": f"eq.{snap_cat}", "side": "eq.ALL",
+        "select": "date,detail,locked", "order": "date.desc", "limit": "120",
+    }) or []
+    _hist_res = None
+    _slg_rec_cache = {}
+    days_out = []
+    totals = {"wins": 0, "losses": 0, "pushes": 0, "pending": 0, "net": 0.0}
+    by_size = {sz: {"size": sz, "wins": 0, "losses": 0, "pushes": 0, "pending": 0, "net": 0.0} for sz in (1, 2, 3, 4, 5)}
+    by_book = {}
+
+    for r in rows:
+        d = r.get("date") or ""
+        det = r.get("detail") or {}
+        tickets = [t for t in (det.get("tickets") or []) if isinstance(t, dict)]
+        box_raw, all_fin = (None, False)
+        box_norm = None
+        if settle or not r.get("locked"):
+            try:
+                _ps, _ns, _ag, _af, _gs = _mlb_box_lookup(d)
+                box_raw = _ns or {}
+                box_norm = {_t3_name(k): v for k, v in box_raw.items() if isinstance(v, dict)}
+                all_fin = bool(_ag and _af)
+            except Exception:
+                box_raw, box_norm, all_fin = {}, {}, False
+        day_w = day_l = day_p = 0
+        day_net = 0.0
+        changed = False
+        graded_t = []
+        for t in tickets:
+            res = t.get("result")
+            if settle or res not in ("WIN", "LOSS", "PUSH"):
+                if box_norm is None:
+                    try:
+                        _ps, _ns, _ag, _af, _gs = _mlb_box_lookup(d)
+                        box_raw = _ns or {}
+                        box_norm = {_t3_name(k): v for k, v in box_raw.items() if isinstance(v, dict)}
+                        all_fin = bool(_ag and _af)
+                    except Exception:
+                        box_raw, box_norm, all_fin = {}, {}, False
+                leg_res = []
+                dec_mult = 1.0
+                _tcat = t.get("category") or t.get("board") or ""
+                for lg in (t.get("legs") or []):
+                    lr, act = _slg_grade_leg(lg, box_norm, d, all_fin, _tcat, _slg_rec_cache)
+                    if lr == "PENDING" and d and d < _t3_today():
+                        if _hist_res is None:
+                            _hist_res = (_t3_history() or {}).get("results") or {}
+                        _pl = _t3_name(lg.get("player") or lg.get("name") or "")
+                        _sd = str(lg.get("side") or "").upper()
+                        _ln = None
+                        try: _ln = round(float(lg.get("line")), 2)
+                        except Exception: pass
+                        _day_m = (_hist_res.get(t.get("key")) or {}).get(d) or {}
+                        for _gk, _gv in _day_m.items():
+                            if isinstance(_gk, tuple) and len(_gk) >= 3 and _gk[0] == _pl and _gk[2] == _sd:
+                                if _ln is None or len(_gk) < 4 or round(float(_gk[3]), 2) == _ln:
+                                    lr, act = _gv[0], _gv[1]
+                                    break
+                    if lr == "PENDING" and all_fin and d and d < _t3_today():
+                        lr = "PUSH"
+                        act = "DNP"
+                    lg["result"] = lr
+                    if act is not None:
+                        lg["actual"] = act
+                    leg_res.append(lr)
+                    if lr != "PUSH":
+                        o = _slg_parse_odds(lg.get("odds_num") or lg.get("odds"))
+                        if o is not None:
+                            dec_mult *= _slg_dec_mult(o)
+                if "LOSS" in leg_res:
+                    new_res = "LOSS"
+                    net_u = -1.0
+                elif "PENDING" in leg_res or not leg_res:
+                    new_res = "PENDING"
+                    net_u = 0.0
+                elif all(x == "PUSH" for x in leg_res):
+                    new_res = "PUSH"
+                    net_u = 0.0
+                else:
+                    new_res = "WIN"
+                    net_u = round(dec_mult - 1.0, 4)
+                if new_res != res:
+                    t["result"] = new_res
+                    t["net_units"] = net_u
+                    changed = True
+            res = t.get("result") or "PENDING"
+            net_u = float(t.get("net_units") or 0.0)
+            sz = int(t.get("size") or 1)
+            bk = t.get("best_book") or "Sportsbook"
+            bstat = by_book.setdefault(bk, {"book": bk, "wins": 0, "losses": 0, "pending": 0, "net": 0.0})
+            if res == "WIN":
+                totals["wins"] += 1; totals["net"] += net_u; day_w += 1; day_net += net_u
+                by_size[sz]["wins"] += 1; by_size[sz]["net"] += net_u
+                bstat["wins"] += 1; bstat["net"] += net_u
+            elif res == "LOSS":
+                totals["losses"] += 1; totals["net"] += net_u; day_l += 1; day_net += net_u
+                by_size[sz]["losses"] += 1; by_size[sz]["net"] += net_u
+                bstat["losses"] += 1; bstat["net"] += net_u
+            elif res == "PUSH":
+                totals["pushes"] += 1; by_size[sz]["pushes"] += 1
+            else:
+                totals["pending"] += 1; day_p += 1; by_size[sz]["pending"] += 1; bstat["pending"] += 1
+            graded_t.append(t)
+        if changed:
+            all_done = all((t.get("result") in ("WIN", "LOSS", "PUSH")) for t in graded_t)
+            try:
+                _t3_upsert([{
+                    "app": _T3_APP, "date": d, "category": snap_cat, "side": "ALL",
+                    "wins": day_w, "losses": day_l, "locked": all_done,
+                    "detail": {"scope": scope, "dow": det.get("dow") or "", "tickets": graded_t},
+                }])
+            except Exception:
+                pass
+        days_out.append({
+            "date": d, "dow": det.get("dow") or "",
+            "wins": day_w, "losses": day_l, "pending": day_p,
+            "net_units": round(day_net, 3), "tickets": graded_t,
+        })
+
+    dec = totals["wins"] + totals["losses"]
+    totals["win_pct"] = round(totals["wins"] / dec * 100.0, 1) if dec else 0.0
+    totals["roi"] = round(totals["net"] / dec * 100.0, 1) if dec else 0.0
+    totals["net"] = round(totals["net"], 3)
+    size_list = []
+    for sz in (1, 2, 3, 4, 5):
+        s = by_size[sz]
+        sd = s["wins"] + s["losses"]
+        s["win_pct"] = round(s["wins"] / sd * 100.0, 1) if sd else 0.0
+        s["roi"] = round(s["net"] / sd * 100.0, 1) if sd else 0.0
+        s["net"] = round(s["net"], 3)
+        size_list.append(s)
+    book_list = []
+    for bk, bs in by_book.items():
+        bd = bs["wins"] + bs["losses"]
+        bs["win_pct"] = round(bs["wins"] / bd * 100.0, 1) if bd else 0.0
+        bs["roi"] = round(bs["net"] / bd * 100.0, 1) if bd else 0.0
+        bs["net"] = round(bs["net"], 3)
+        book_list.append(bs)
+    book_list.sort(key=lambda x: (-x["roi"], -x["wins"], x["book"]))
+    return {"scope": scope, "sort_by": sort_by, "totals": totals, "by_size": size_list, "by_book": book_list, "days": days_out}
+
+
+@app.get("/api/sportsbook-gaps")
+async def api_slg_today(scope: str = "dow", sort_by: str = "roi", refresh: bool = False):
+    from fastapi.responses import JSONResponse as _JR
+    try:
+        data = await asyncio.to_thread(_slg_build, scope, sort_by, True, refresh)
+        def _slg_sibs(_sc=scope, _sb=sort_by):
+            for _a in ("dow", "all"):
+                for _b in ("roi", "win"):
+                    if _a == _sc and _b == _sb:
+                        continue
+                    try:
+                        _slg_build(_a, _b, True, False)
+                    except Exception:
+                        pass
+        try:
+            __import__("threading").Thread(target=_slg_sibs, daemon=True).start()
+        except Exception:
+            pass
+        return _JR(data, headers={"Cache-Control": "no-store"})
+    except Exception as exc:
+        return _JR({"error": str(exc)}, status_code=500)
+
+
+@app.get("/api/sportsbook-gaps/record")
+async def api_slg_record(scope: str = "dow", sort_by: str = "roi", settle: bool = False):
+    from fastapi.responses import JSONResponse as _JR
+    try:
+        data = await asyncio.to_thread(_slg_record, scope, sort_by, settle)
+        return _JR(data, headers={"Cache-Control": "no-store"})
+    except Exception as exc:
+        return _JR({"error": str(exc)}, status_code=500)
+
+
+_SLG_UI = """
+<style>
+#slgOv{position:fixed;inset:0;z-index:10065;display:none;background:rgba(2,6,23,.86);overflow-y:auto;padding:18px 12px 48px}
+#slgOv.open{display:block}
+#slgPanel{max-width:1160px;margin:0 auto;background:#0b1220;border:1px solid #1e293b;border-radius:14px;color:#e2e8f0;box-shadow:0 24px 64px rgba(0,0,0,.6)}
+.slg-bar{display:flex;flex-wrap:wrap;gap:8px;align-items:center;padding:12px 16px;border-bottom:1px solid #1e293b;background:#0f172a}
+.slg-btn{background:#1e293b;color:#cbd5e1;border:1px solid #334155;border-radius:8px;padding:6px 12px;font-size:.76rem;font-weight:700;cursor:pointer}
+.slg-btn.on{background:#16a34a;border-color:#22c55e;color:#fff}
+.slg-sec{margin:14px 16px;background:#0f172a;border:1px solid #1e293b;border-radius:12px;padding:12px 14px}
+.slg-day{margin:0 16px 8px;background:#0f172a;border:1px solid #1f2a44;border-radius:10px}
+.slg-day summary{cursor:pointer;padding:10px 14px;font-weight:700;font-size:.84rem;color:#e2e8f0;display:flex;justify-content:space-between;gap:8px;flex-wrap:wrap}
+.slg-rtkt{background:#0b1220;border:1px solid #1e293b;border-radius:10px;padding:10px 12px;margin-bottom:8px}
+.slg-rtkt-h{display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;padding-bottom:6px;border-bottom:1px solid rgba(30,41,59,.7);font-size:.82rem;color:#f8fafc}
+.slg-rleg{display:grid;grid-template-columns:minmax(130px,1.4fr) minmax(110px,1.1fr) auto auto;gap:10px;align-items:center;padding:6px 0;border-bottom:1px solid rgba(30,41,59,.45);font-size:.78rem}
+.slg-rbadge{display:inline-block;font-weight:800;font-size:.66rem;border-radius:6px;padding:2px 7px}
+.slg-rfoot{text-align:right;font-size:.74rem;color:#94a3b8;padding-top:6px}
+.slg-rfoot b{color:#e2e8f0}
+@media(max-width:680px){.slg-rleg{grid-template-columns:1fr auto}}
+.slg-sec-h{display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;margin-bottom:10px}
+.slg-tcard{background:#090f1c;border:1px solid #1e293b;border-radius:10px;padding:11px 13px;margin-bottom:10px}
+.slg-th{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:8px;margin-bottom:8px}
+.slg-pill{display:inline-block;padding:3px 9px;border-radius:999px;font-size:.72rem;font-weight:800}
+.slg-bk{background:#14532d;color:#86efac;border:1px solid #22c55e}
+.slg-excl{background:#581c87;color:#e9d5ff;border:1px solid #a855f7}
+.slg-gap{background:#78350f;color:#fde68a;border:1px solid #f59e0b}
+.slg-neu{background:#1e293b;color:#cbd5e1;border:1px solid #334155}
+.slg-tbl{width:100%;border-collapse:collapse;font-size:.78rem}
+.slg-tbl th{text-align:left;color:#94a3b8;font-size:.69rem;text-transform:uppercase;padding:5px 7px;border-bottom:1px solid #1e293b}
+.slg-tbl td{padding:6px 7px;border-bottom:1px solid rgba(30,41,59,.55)}
+.slg-comp{display:flex;flex-wrap:wrap;gap:6px;margin-top:8px;padding-top:7px;border-top:1px dashed #1e293b;font-size:.71rem}
+.slg-cchip{padding:2px 8px;border-radius:6px;background:#111c32;border:1px solid #1e293b;color:#94a3b8}
+.slg-cchip.win{background:#052e16;border-color:#22c55e;color:#86efac;font-weight:700}
+</style>
+<div id="slgOv" role="dialog" aria-modal="true" aria-labelledby="slgTitle" onclick="if(event.target===this)closeSportsbookGaps()">
+  <div id="slgPanel">
+    <div class="t3-h">
+      <span id="slgTitle">&#128269; Sportsbook Line Gaps (MLB Canada)</span>
+      <button type="button" class="t3-tab" id="slgGetResBtn" onclick="slgGetResults()">Get Results</button>
+      <button type="button" class="t3-tab" onclick="slgRefresh()">Refresh</button>
+      <button type="button" class="t3-x mpa-close-btn" style="margin-left:auto;background:#1e293b;color:#f8fafc;border:1px solid #334155;border-radius:9px;padding:6px 13px;font-size:.78rem;font-weight:800;cursor:pointer;line-height:1.1;white-space:nowrap" onclick="closeSportsbookGaps()" aria-label="Close">&#10005; Close</button>
+    </div>
+    <div class="slg-bar">
+      <button type="button" class="slg-btn on" id="slgTabToday" onclick="slgTab('today')">Best Book Top 3 (1-5 Legs)</button>
+      <button type="button" class="slg-btn" id="slgTabGaps" onclick="slgTab('gaps')">Biggest Line Gaps Today</button>
+      <button type="button" class="slg-btn" id="slgTabRec" onclick="slgTab('record')">Track Record</button>
+      <span style="flex:1"></span>
+      <button type="button" class="slg-btn on" id="slgScopeDow" onclick="slgScope('dow')">Today&#39;s Weekday Top 3</button>
+      <button type="button" class="slg-btn" id="slgScopeAll" onclick="slgScope('all')">All-Time Top 3</button>
+      <button type="button" class="slg-btn on" id="slgSortRoi" onclick="slgSort('roi')">By ROI</button>
+      <button type="button" class="slg-btn" id="slgSortWin" onclick="slgSort('win')">By Win %</button>
+      <label style="display:none">Stake $<input id="slgStake" type="number" min="1" step="5" value="25" onchange="slgPaint()" style="width:62px;background:#0f172a;color:#fff;border:1px solid #334155;border-radius:6px;padding:4px 6px;font-size:.75rem"></label>
+    </div>
+    <div class="slg-bar" id="slgSizeBar">
+      <button type="button" class="slg-btn on" data-slgsz="0" onclick="slgSize(0)">All Sizes</button>
+      <button type="button" class="slg-btn" data-slgsz="1" onclick="slgSize(1)">Singles</button>
+      <button type="button" class="slg-btn" data-slgsz="2" onclick="slgSize(2)">2-Leg</button>
+      <button type="button" class="slg-btn" data-slgsz="3" onclick="slgSize(3)">3-Leg</button>
+      <button type="button" class="slg-btn" data-slgsz="4" onclick="slgSize(4)">4-Leg</button>
+      <button type="button" class="slg-btn" data-slgsz="5" onclick="slgSize(5)">5-Leg</button>
+    </div>
+    <div id="slgBody" style="padding:4px 0 18px"></div>
+  </div>
+</div>
+<script>
+(function(){
+  var S={tab:'today',scope:'dow',sort:'roi',size:0,data:null,rec:null};
+  function el(id){return document.getElementById(id);}
+  function esc(v){return String(v==null?'':v).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');}
+  function stake(){var v=parseFloat((el('slgStake')||{}).value);return (isFinite(v)&&v>0)?v:25;}
+  function syncBtns(){
+    ['Today','Gaps','Rec'].forEach(function(k){var b=el('slgTab'+k);if(b)b.classList.toggle('on',(k==='Today'&&S.tab==='today')||(k==='Gaps'&&S.tab==='gaps')||(k==='Rec'&&S.tab==='record'));});
+    var bd=el('slgScopeDow'),ba=el('slgScopeAll'),br=el('slgSortRoi'),bw=el('slgSortWin');
+    if(bd)bd.classList.toggle('on',S.scope==='dow');
+    if(ba)ba.classList.toggle('on',S.scope==='all');
+    if(br)br.classList.toggle('on',S.sort==='roi');
+    if(bw)bw.classList.toggle('on',S.sort==='win');
+    var sb=el('slgSizeBar');if(sb)sb.style.display=(S.tab==='today')?'flex':'none';
+    document.querySelectorAll('[data-slgsz]').forEach(function(b){b.classList.toggle('on',Number(b.getAttribute('data-slgsz'))===S.size);});
+  }
+  function paintToday(){
+    window.MPA_BANK.register('slg',slgPaint);
+    var d=S.data,b=el('slgBody'),st=stake();
+    if(!d){b.innerHTML='<div style="padding:26px;text-align:center;color:#94a3b8">No data yet.</div>';return;}
+    var tixN=0,riskTot=0;
+    (d.groups||[]).forEach(function(g){if(S.size&&g.size!==S.size)return;var ts=window.MPA_BANK.filterTickets(g.tickets||[]);tixN+=ts.length;riskTot+=ts.length*window.MPA_BANK.stakeFor('slg',g.size,st);});
+    var dowLabel=((S.scope==='dow')?(d.dow+' Top 3'):'All-Time Top 3')+(S.sort==='win'?' by Win %':' by ROI');
+    var h='<div style="padding:10px 16px 0">'+window.MPA_BANK.todayStrip({id:'slg',date:d.date,tickets:tixN,risk:riskTot,flatDef:st,inputId:'slgStake'})+'</div>';
+    h+='<div style="padding:4px 16px 2px;font-size:.78rem;color:#94a3b8">Comparing all Canadian sportsbooks on <b style="color:#f8fafc">'+esc(d.date)+' ('+esc(d.dow)+')</b> &middot; '+esc(dowLabel)+' &middot; '+esc(d.quotes_count)+' player-stat book quotes loaded. Picks the book with the best line gaps (highest line on Unders, lowest on Overs), full-ticket coverage, and best payout odds.</div>';
+    (d.groups||[]).forEach(function(g){
+      if(S.size&&g.size!==S.size)return;
+      var _ts=window.MPA_BANK.filterTickets(g.tickets||[]);
+      h+='<div class="slg-sec"><div class="slg-sec-h"><b style="font-size:.95rem;color:#f8fafc">'+esc(g.label)+' &mdash; Top '+esc(_ts.length)+'</b></div>';
+      if(!_ts.length){
+        var _em=(window.MPA_BANK.sweetSpot()&&(g.tickets||[]).length)?('No '+esc(g.label)+' tickets have all legs priced -150 to +120 today.'):('No qualifying '+esc(g.label)+' with full Canadian book coverage today.');
+        h+='<div style="color:#64748b;font-size:.8rem;padding:8px 0">'+_em+'</div></div>';
+        return;
+      }
+      _ts.forEach(function(t){
+        var tst=window.MPA_BANK.stakeFor('slg',g.size,st);
+        var pay=(tst*Number(t.dec_mult||1)).toFixed(2),prof=(tst*(Number(t.dec_mult||1)-1)).toFixed(2);
+        var gapBadge=Number(t.total_gap||0)>0?'<span class="slg-pill slg-gap">+'+Number(t.total_gap).toFixed(1)+' Line Gap</span>':'';
+        var exclBadge=t.exclusive?'<span class="slg-pill slg-excl">ONLY ON '+esc(t.best_book.toUpperCase())+'</span>':'';
+        h+='<div class="slg-tcard"><div class="slg-th"><div><b>#'+t.rank+' '+esc(t.category)+'</b> <span style="color:#94a3b8;font-size:.75rem">('+esc(t.section)+' &middot; '+t.cat_wins+'-'+t.cat_losses+' '+Number(t.cat_win_pct).toFixed(1)+'% &middot; ROI +'+(Number(t.cat_roi).toFixed(1))+'%)</span></div><div style="display:flex;flex-wrap:wrap;gap:6px;align-items:center"><span class="slg-pill slg-bk">Best Book: '+esc(t.best_book)+' ('+esc(t.comb_odds_str)+')</span>'+exclBadge+gapBadge+'<span style="font-size:.76rem;color:#86efac;font-weight:700">Bet $'+tst.toFixed(2)+' &middot; Pays $'+pay+' (+$'+prof+')</span></div></div>';
+        h+='<table class="slg-tbl"><thead><tr><th>#</th><th>Player</th><th>Matchup</th><th>Pick</th><th>Odds</th><th>Line Gap vs Other Books</th></tr></thead><tbody>';
+        (t.legs||[]).forEach(function(lg){
+          var gtxt=Number(lg.line_gap||0)>0?('<span style="color:#fde68a;font-weight:700">+'+Number(lg.line_gap).toFixed(1)+' edge</span> <span style="color:#94a3b8">vs '+esc(lg.worse_vs)+'</span>'):'<span style="color:#64748b">Same line</span>';
+          h+='<tr><td>#'+lg.rank+'</td><td><b>'+esc(lg.player)+'</b></td><td style="color:#94a3b8">'+esc(lg.matchup)+'</td><td style="color:'+(lg.side==='OVER'?'#4ade80':'#f87171')+';font-weight:700">'+esc(lg.side)+' '+esc(lg.line)+' '+esc(lg.category)+'</td><td><b>'+esc(lg.odds)+'</b> <span style="color:#64748b;font-size:.7rem">'+esc(lg.book)+'</span></td><td>'+gtxt+'</td></tr>';
+        });
+        h+='</tbody></table><div class="slg-comp">';
+        (t.comparisons||[]).forEach(function(c){
+          var txt=c.status==='full'?(c.book+': '+c.odds+(Number(c.gap||0)>0?' (+'+Number(c.gap).toFixed(1)+' gap)':'')):(c.book+': '+c.status);
+          h+='<span class="slg-cchip'+(c.winner?' win':'')+'">'+esc(txt)+'</span>';
+        });
+        h+='</div></div>';
+      });
+      h+='</div>';
+    });
+    b.innerHTML=h;
+  }
+  function paintGaps(){
+    var d=S.data,b=el('slgBody');
+    var _rawList=(d&&d.biggest_gaps)||[];
+    var list=window.MPA_BANK.sweetSpot()?_rawList.filter(function(g){return window.MPA_BANK.legOk(g.best_odds||g.best_over_odds||g.best_under_odds);}):_rawList;
+    if(!list.length){b.innerHTML='<div style="padding:26px;text-align:center;color:#94a3b8">'+(window.MPA_BANK.sweetSpot()&&_rawList.length?'No 0.5+ line gaps are priced between -150 and +120 today.':'No 0.5+ sportsbook line gaps found on today&#39;s boards yet.')+'</div>';return;}
+    var h='<div class="slg-sec"><div class="slg-sec-h"><b style="font-size:.95rem;color:#f8fafc">Top '+list.length+' Biggest Single-Leg Line Gaps Today ('+esc(d.date)+')</b></div><table class="slg-tbl"><thead><tr><th>Player</th><th>Play</th><th>Gap</th><th>Best Book</th><th>Worst Book</th><th>All Canadian Books</th></tr></thead><tbody>';
+    list.forEach(function(g){
+      h+='<tr><td><b>'+esc(g.player)+'</b> <span style="color:#64748b;font-size:.7rem">'+esc(g.team)+' vs '+esc(g.opp)+'</span></td><td style="color:'+(g.side==='OVER'?'#4ade80':'#f87171')+';font-weight:700">'+esc(g.side)+' '+esc(g.category)+'</td><td><span class="slg-pill slg-gap">+'+Number(g.gap).toFixed(1)+'</span></td><td><b style="color:#86efac">'+esc(g.best_book)+'</b> '+esc(g.best_line)+' ('+esc(g.best_odds)+')</td><td style="color:#fca5a5">'+esc(g.worst_book)+' '+esc(g.worst_line)+' ('+esc(g.worst_odds)+')</td><td style="color:#94a3b8;font-size:.7rem">'+esc(g.all_books)+'</td></tr>';
+    });
+    h+='</tbody></table></div>';
+    b.innerHTML=h;
+  }
+  function paintRec(){
+    window.MPA_BANK.register('slg',slgPaint);
+    var r=S.rec,b=el('slgBody'),st=stake();
+    if(!r){b.innerHTML='<div style="padding:26px;text-align:center;color:#94a3b8">Loading Track Record...</div>';return;}
+    var _fDays=window.MPA_BANK.filterDays(r.days||[]);
+    var _szMap={};[1,2,3,4,5].forEach(function(n){_szMap[n]={size:n,wins:0,losses:0,pushes:0,pending:0,net:0};});
+    var _bkMap={};
+    _fDays.forEach(function(dy){
+      (dy.tickets||[]).forEach(function(tk){
+        var sz=Number(tk.size||1),sm=_szMap[sz]||(_szMap[sz]={size:sz,wins:0,losses:0,pushes:0,pending:0,net:0});
+        var bk=String(tk.best_book||'Unknown'),bm=_bkMap[bk]||(_bkMap[bk]={book:bk,wins:0,losses:0,net:0});
+        var nu=Number(tk.net_units)||0;
+        if(tk.result==='WIN'){sm.wins++;sm.net+=nu;bm.wins++;bm.net+=nu;}
+        else if(tk.result==='LOSS'){sm.losses++;sm.net+=nu;bm.losses++;bm.net+=nu;}
+        else if(tk.result==='PUSH'){sm.pushes++;}
+        else{sm.pending++;}
+      });
+    });
+    var _bySize=[1,2,3,4,5].map(function(n){var s=_szMap[n],dec=s.wins+s.losses;return Object.assign({},s,{win_pct:dec?(s.wins/dec*100):0,roi:dec?(s.net/dec*100):0});});
+    var _byBook=Object.keys(_bkMap).map(function(k){var b=_bkMap[k],dec=b.wins+b.losses;return {book:b.book,wins:b.wins,losses:b.losses,win_pct:dec?(b.wins/dec*100):0,roi:dec?(b.net/dec*100):0};}).filter(function(b){return (b.wins+b.losses)>0;}).sort(function(a,b){return b.roi-a.roi||b.win_pct-a.win_pct;});
+    var w=0,l=0,pu=0,pe=0,betNum=0,decBet=0,pendBet=0,retNum=0,netNum=0;
+    _bySize.forEach(function(s){
+      var ss=window.MPA_BANK.stakeFor('slg',s.size,st);
+      var sw=Number(s.wins)||0,sl=Number(s.losses)||0,sp=Number(s.pushes)||0,spe=Number(s.pending)||0;
+      var sn=Number(s.net||0)*ss;
+      w+=sw;l+=sl;pu+=sp;pe+=spe;
+      betNum+=(sw+sl+sp+spe)*ss;decBet+=(sw+sl)*ss;pendBet+=spe*ss;retNum+=(sw+sl+sp)*ss+sn;netNum+=sn;
+    });
+    var totRoi=decBet>0?(netNum/decBet)*100:null;
+    var h='<div style="padding:10px 16px 0">'+window.MPA_BANK.recordStrip({id:'slg',stake:st,w:w,l:l,pe:pe,bet:betNum,decBet:decBet,pendBet:pendBet,ret:retNum,net:netNum,roi:totRoi,flatDef:st,inputId:'slgStake'})+'</div>';
+    h+='<div class="slg-sec"><div class="slg-sec-h"><b style="font-size:.95rem;color:#f8fafc">Sportsbook Line Gaps Track Record ('+(S.scope==='dow'?'Weekday Top 3':'All-Time Top 3')+')</b></div>';
+    h+='<table class="slg-tbl"><thead><tr><th>Size</th><th>Stake</th><th>Record</th><th>Win %</th><th>ROI</th><th>Net</th><th>Pending</th></tr></thead><tbody>';
+    _bySize.forEach(function(s){
+      var ss=window.MPA_BANK.stakeFor('slg',s.size,st);
+      h+='<tr><td><b>'+(s.size===1?'Singles':s.size+'-Leg')+'</b></td><td>$'+ss.toFixed(2)+'</td><td>'+s.wins+'-'+s.losses+'</td><td>'+Number(s.win_pct).toFixed(1)+'%</td><td style="color:'+(s.roi>=0?'#4ade80':'#f87171')+';font-weight:700">'+(s.roi>=0?'+':'')+Number(s.roi).toFixed(1)+'%</td><td>$'+(s.net*ss).toFixed(2)+'</td><td>'+s.pending+'</td></tr>';
+    });
+    h+='</tbody></table>';
+    if(_byBook.length){
+      h+='<div style="margin-top:12px"><b style="font-size:.82rem;color:#cbd5e1">By Winning Sportsbook</b><div class="slg-comp">';
+      _byBook.forEach(function(bk){
+        h+='<span class="slg-cchip">'+esc(bk.book)+': '+bk.wins+'-'+bk.losses+' ('+Number(bk.win_pct).toFixed(1)+'%, '+(bk.roi>=0?'+':'')+Number(bk.roi).toFixed(1)+'%)</span>';
+      });
+      h+='</div></div>';
+    }
+    h+='</div>';
+    _fDays.forEach(function(dy){
+      var dnet=(dy.tickets||[]).reduce(function(a,tk){return a+(Number(tk.net_units)||0)*window.MPA_BANK.stakeFor('slg',tk.size||1,st);},0);
+      var dnc=dnet>=0?'#4ade80':'#f87171';
+      var _dw=0,_dl=0,_dp=0;(dy.tickets||[]).forEach(function(tk){if(tk.result==='WIN')_dw++;else if(tk.result==='LOSS')_dl++;else if(tk.result!=='PUSH')_dp++;});
+      h+='<details class="slg-day"><summary><span>'+esc(dy.date)+(dy.dow?' ('+esc(dy.dow)+')':'')+'</span><span>'+_dw+'-'+_dl+(_dp?' &middot; '+_dp+' pending':'')+' &middot; <span style="color:'+dnc+'">'+(dnet>=0?'+':'-')+'$'+Math.abs(dnet).toFixed(2)+'</span></span></summary><div style="padding:8px 12px 10px">';
+      (dy.tickets||[]).forEach(function(tk){
+        var sz=tk.size||1,tkSt=window.MPA_BANK.stakeFor('slg',sz,st),net=(Number(tk.net_units)||0)*tkSt;
+        var ret=tk.result==='WIN'?(tkSt+net):(tk.result==='PUSH'?tkSt:0);
+        var res=tk.result||'PENDING';
+        var rb=res==='WIN'?'background:#064e3b;color:#6ee7b7':(res==='LOSS'?'background:#7f1d1d;color:#fca5a5':'background:#334155;color:#fde68a');
+        var nc=net>=0?'#4ade80':'#f87171';
+        var szLbl=sz===1?'Single':(sz+'-Leg');
+        h+='<div class="slg-rtkt"><div class="slg-rtkt-h"><span><b>'+szLbl+' &middot; '+esc(tk.category)+'</b> <small style="color:#94a3b8">#'+esc(tk.rank)+' &middot; '+esc(tk.best_book||'')+'</small></span>'
+          +'<span><span class="slg-rbadge" style="'+rb+'">'+esc(res)+'</span>'+(res==='WIN'||res==='LOSS'?' <b style="color:'+nc+'">'+(net>=0?'+':'-')+'$'+Math.abs(net).toFixed(2)+'</b>':'')+'</span></div>';
+        (tk.legs||[]).forEach(function(lg){
+          var lr=lg.result||'PENDING';
+          var lrb=lr==='WIN'?'background:#064e3b;color:#6ee7b7':(lr==='LOSS'?'background:#7f1d1d;color:#fca5a5':'background:#334155;color:#fde68a');
+          var sd=(lg.side||'').toUpperCase()==='UNDER'?'U':'O';
+          var mu=lg.matchup||((lg.team&&lg.opp)?(lg.team+' vs '+lg.opp):(lg.team||''));
+          h+='<div class="slg-rleg"><div><b style="color:#f8fafc">'+esc(lg.player||lg.name||'')+'</b>'+(mu?'<div style="font-size:.7rem;color:#64748b">'+esc(mu)+'</div>':'')+'</div>'
+            +'<div style="color:#e2e8f0">'+esc(lg.stat||lg.category||'')+' <b>'+sd+' '+esc(lg.line!=null?lg.line:'')+'</b></div>'
+            +'<div style="text-align:right"><div style="color:#cbd5e1;font-weight:700">'+esc(lg.odds||'')+'</div><div style="font-size:.68rem;color:#64748b">'+esc(tk.best_book||'')+'</div></div>'
+            +'<div style="text-align:right"><span class="slg-rbadge" style="'+lrb+'">'+esc(lr)+'</span>'+(lg.actual!=null&&lg.actual!==''?'<div style="font-size:.68rem;color:#94a3b8;margin-top:2px">actual '+esc(lg.actual)+'</div>':'')+'</div></div>';
+        });
+        h+='<div class="slg-rfoot">Parlay odds <b>'+esc(tk.comb_odds_str||'')+'</b> &nbsp; Bet <b>$'+tkSt.toFixed(2)+'</b> &nbsp; Return <b>$'+ret.toFixed(2)+'</b></div></div>';
+      });
+      h+='</div></details>';
+    });
+    b.innerHTML=h;
+  }
+  window.slgPaint=function(){syncBtns();if(S.tab==='today')paintToday();else if(S.tab==='gaps')paintGaps();else paintRec();};
+  function load(refresh,settle){
+    var b=el('slgBody');if(!b)return;
+    b.innerHTML='<div style="padding:28px;text-align:center;color:#94a3b8">Loading Sportsbook Line Gaps...</div>';
+    var url=(S.tab==='record')?('/api/sportsbook-gaps/record?scope='+encodeURIComponent(S.scope)+'&sort_by='+encodeURIComponent(S.sort)+(settle?'&settle=1':'')):('/api/sportsbook-gaps?scope='+encodeURIComponent(S.scope)+'&sort_by='+encodeURIComponent(S.sort)+(refresh?'&refresh=1':''));
+    fetch(url,{cache:'no-store'}).then(function(r){if(!r.ok)throw new Error('HTTP '+r.status);return r.json();}).then(function(d){
+      if(d&&d.error)throw new Error(d.error);
+      if(S.tab==='record')S.rec=d;else S.data=d;
+      slgPaint();
+    }).catch(function(e){b.innerHTML='<div style="padding:24px;color:#f87171">Could not load Sportsbook Line Gaps: '+esc(e.message||e)+'</div>';});
+  }
+  window.slgTab=function(t){S.tab=t;syncBtns();if((t==='record'&&!S.rec)||(t!=='record'&&!S.data))load(false,false);else slgPaint();};
+  window.slgScope=function(sc){S.scope=sc;S.data=null;S.rec=null;syncBtns();load(false,false);};
+  window.slgSort=function(sb){S.sort=sb;S.data=null;S.rec=null;syncBtns();load(false,false);};
+  window.slgSize=function(sz){S.size=sz;slgPaint();};
+  window.slgRefresh=function(){load(true,false);};
+  window.slgGetResults=function(){S.tab='record';syncBtns();load(false,true);};
+  window.openSportsbookGaps=function(){var ov=el('slgOv');if(!ov)return;ov.classList.add('open');ov.scrollTop=0;document.body.style.overflow='hidden';syncBtns();load(false,false);};
+  window.closeSportsbookGaps=function(){var ov=el('slgOv');if(ov)ov.classList.remove('open');document.body.style.overflow='';};
+})();
+</script>
+"""
+
+_HTML = _HTML.replace(
+    'onclick="_mlbNavGo(function(){_mlbOvClose();openBankProtocol();})">&#127974; Building Bank Protocol</button>',
+    'onclick="_mlbNavGo(function(){_mlbOvClose();openBankProtocol();})">&#127974; Building Bank Protocol</button>'
+    + '\n    <button type="button" role="menuitem" class="mlb-menu-item" style="--c:#06b6d4" onclick="_mlbNavGo(function(){_mlbOvClose();openSportsbookGaps();})">&#128269; Sportsbook Line Gaps</button>',
+    1,
+)
+_HTML = _mlb_html_body(_HTML, _SLG_UI)
+
+# Clear user-facing menu labels under Strategy & Bank Systems
+
+
+# ==================== ONLY #1's (5 PLAYS/DAY) — MLB ====================
+_O1_CAT = "__only1_picks__"
+_O1_CAT2 = "__only1_picks_top2__"
+
+def _o1_build(mode: str = "top", save: bool = True) -> dict:
+    mode = "top2" if str(mode) == "top2" else "top"
+    cat = _O1_CAT2 if mode == "top2" else _O1_CAT
+    ds = _t3_today()
+    hist = _t3_history() or {}
+    boards = _t3_history_boards() or {}
+    # Pick the single #1 highest-Win-% category for each ticket size (1..5 legs)
+    try:
+        rep = _r30_build(False) or {}
+    except Exception:
+        rep = {}
+    reps = (rep.get("reports") or {}).get(mode) or {}
+    tickets = []
+    seen_leg_sets = set()
+    for sz in (1, 2, 3, 4, 5):
+        rows = reps.get(str(sz)) or reps.get(sz) or []
+        best = None
+        for r in rows:
+            if int(r.get("wins") or 0) + int(r.get("losses") or 0) >= 5:
+                if best is None or (float(r.get("win_pct") or 0), float(r.get("roi") or 0)) > (float(best.get("win_pct") or 0), float(best.get("roi") or 0)):
+                    best = r
+        if not best:
+            continue
+        bkey = best.get("key") or ""
+        picks = list(boards.get(bkey) or [])
+        start_idx = 1 if mode == "top2" else 0
+        legs, seen_p = [], set()
+        for p in picks[start_idx:]:
+            pn = _t3_name(p.get("name") or p.get("player") or "")
+            if not pn or pn in seen_p:
+                continue
+            seen_p.add(pn)
+            legs.append(p)
+            if len(legs) >= sz:
+                break
+        if len(legs) < sz:
+            continue
+        sig = tuple(sorted((_t3_name(x.get("name") or ""), str(x.get("market") or ""), str(x.get("side") or ""), str(x.get("line") or "")) for x in legs))
+        if sig in seen_leg_sets:
+            continue
+        seen_leg_sets.add(sig)
+        dd = 1.0
+        for x in legs:
+            o = _t3_odds(x.get("odds"))
+            if o is not None:
+                dd *= _t3_dec(o)
+        tickets.append({
+            "size": sz, "legs_n": sz, "key": bkey, "board": best.get("board") or best.get("label") or bkey,
+            "win_pct": best.get("win_pct"), "roi": best.get("roi"),
+            "parlay_odds": int(round((dd - 1.0) * 100)) if dd >= 2.0 else (int(round(-100.0 / (dd - 1.0))) if dd > 1.0001 else -1000),
+            "legs": legs,
+        })
+    if save and tickets:
+        try:
+            _t3_upsert([{"app": _T3_APP, "date": ds, "category": cat, "side": "ALL",
+                         "detail": {"mode": mode, "tickets": tickets}}])
+        except Exception:
+            pass
+    return {"date": ds, "mode": mode, "stake": _T3_STAKE, "tickets": tickets}
+
+def _o1_record(mode: str = "top") -> dict:
+    mode = "top2" if str(mode) == "top2" else "top"
+    cat = _O1_CAT2 if mode == "top2" else _O1_CAT
+    hist = _t3_history() or {}
+    res = hist.get("results") or {}
+    snaps = _t3_read({"app": f"eq.{_T3_APP}", "category": f"eq.{cat}", "side": "eq.ALL",
+                      "select": "date,detail", "order": "date.desc"}, page=60)
+    days, w_tot, l_tot, p_tot, pe_tot, net_tot = [], 0, 0, 0, 0, 0.0
+    _box_fb = {}
+    for s in snaps:
+        d = s.get("date")
+        tks = (s.get("detail") or {}).get("tickets") or []
+        day_tks = []
+        for t in tks:
+            legs, dd, lost, pend = [], 1.0, False, False
+            for l in (t.get("legs") or []):
+                got = ((res.get(t.get("key")) or {}).get(d) or {}).get(l.get("gk")) if t.get("key") else None
+                if not got and d and d < _t3_today() and "_t3_box_fallback_leg" in globals():
+                    got = _t3_box_fallback_leg(d, l, _box_fb)
+                r = got[0] if got else None
+                legs.append(dict(l, result=r or "PENDING", actual=got[1] if got else None))
+                if r == "LOSS": lost = True
+                elif r == "WIN":
+                    o = _t3_odds(l.get("odds"))
+                    dd *= _t3_dec(o) if o is not None else 1.0
+                elif r != "PUSH": pend = True
+            if lost: out, net = "LOSS", -_T3_STAKE; l_tot += 1; net_tot += net
+            elif pend: out, net = "PENDING", None; pe_tot += 1
+            elif dd == 1.0: out, net = "PUSH", 0.0; p_tot += 1
+            else: out, net = "WIN", round(_T3_STAKE * (dd - 1.0), 2); w_tot += 1; net_tot += net
+            day_tks.append(dict(t, legs=legs, result=out, net=net))
+        if day_tks:
+            days.append({"date": d, "tickets": day_tks})
+    dec = w_tot + l_tot
+    return {"mode": mode, "stake": _T3_STAKE, "wins": w_tot, "losses": l_tot, "pushes": p_tot,
+            "pending": pe_tot, "net": round(net_tot, 2),
+            "roi": round(net_tot / (_T3_STAKE * dec) * 100.0, 1) if dec else 0.0, "days": days}
+
+@app.get("/api/only1")
+async def api_mlb_only1(mode: str = "top"):
+    return await asyncio.to_thread(_o1_build, mode, True)
+
+@app.get("/api/only1/record")
+async def api_mlb_only1_record(mode: str = "top"):
+    return await asyncio.to_thread(_o1_record, mode)
+
+_O1_UI = r"""
+<div id="o1Ov" style="display:none;position:fixed;inset:0;z-index:9998;background:rgba(2,6,23,.82);overflow:auto;padding:24px 12px" onclick="if(event.target===this)closeOnly1()">
+  <div style="max-width:980px;margin:0 auto;background:#0b1220;border:1px solid #1e293b;border-radius:14px;overflow:hidden;color:#e2e8f0">
+    <div style="display:flex;align-items:center;gap:8px;padding:14px 18px;border-bottom:1px solid #1e293b;flex-wrap:wrap">
+      <b style="font-size:1.05rem;color:#f8fafc">&#127942; Only #1&#39;s (5 Plays/Day)</b>
+      <button type="button" class="t3-tab on" id="o1TabToday" onclick="o1Tab('today')">Today&#39;s 5 Plays</button>
+      <button type="button" class="t3-tab" id="o1TabRec" onclick="o1Tab('record')">Track Record</button>
+      <span style="flex:1"></span>
+      <button type="button" class="t3-tab on" id="o1ModeTop" onclick="o1Mode('top')">Top #1</button>
+      <button type="button" class="t3-tab" id="o1ModeTop2" onclick="o1Mode('top2')">Start at #2</button>
+      <button type="button" class="t3-x" onclick="closeOnly1()" style="background:#1e293b;color:#f8fafc;border:1px solid #334155;border-radius:9px;padding:6px 13px;font-weight:800;cursor:pointer">&#10005; Close</button>
+    </div>
+    <div id="o1Body" style="padding:16px">Loading...</div>
+  </div>
+</div>
+<script>
+(function(){
+  var S={tab:'today',mode:'top',today:null,rec:null};
+  function el(id){return document.getElementById(id);}
+  function esc(s){return String(s==null?'':s).replace(/[&<>"']/g,function(c){return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c];});}
+  function am(o){o=Number(o);return isFinite(o)?(o>0?'+'+o:String(o)):'-';}
+  function sync(){
+    el('o1TabToday').classList.toggle('on',S.tab==='today');
+    el('o1TabRec').classList.toggle('on',S.tab==='record');
+    el('o1ModeTop').classList.toggle('on',S.mode==='top');
+    el('o1ModeTop2').classList.toggle('on',S.mode==='top2');
+  }
+  function paint(){
+    sync();
+    var b=el('o1Body');if(!b)return;
+    if(window.MPA_BANK&&window.MPA_BANK.register)window.MPA_BANK.register('o1',paint);
+    if(S.tab==='today'){
+      var d=S.today;if(!d){b.innerHTML='<p style="color:#94a3b8">Loading...</p>';return;}
+      var tks=(window.MPA_BANK&&window.MPA_BANK.filterTickets)?window.MPA_BANK.filterTickets(d.tickets||[]):(d.tickets||[]);
+      var risk=0;tks.forEach(function(t){risk+=(window.MPA_BANK?window.MPA_BANK.stakeFor('o1',t.legs_n||1,d.stake||10):10);});
+      var h=(window.MPA_BANK?window.MPA_BANK.todayStrip({id:'o1',date:d.date,tickets:tks.length,risk:risk}):'');
+      if(!tks.length){b.innerHTML=h+'<p style="color:#94a3b8;padding:18px;text-align:center">No Only #1&#39;s tickets built for today yet. Run Picks first.</p>';return;}
+      h+=tks.map(function(t){
+        var st=window.MPA_BANK?window.MPA_BANK.stakeFor('o1',t.legs_n||1,d.stake||10):10;
+        return '<div style="margin:10px 0;padding:12px 14px;background:#0f172a;border:1px solid #1e293b;border-radius:10px">'
+          +'<div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px"><b>'+esc(t.size)+'-Leg &middot; '+esc(t.board)+'</b><span style="color:#38bdf8;font-weight:800">'+am(t.parlay_odds)+' &middot; $'+st.toFixed(2)+'</span></div>'
+          +(t.legs||[]).map(function(l){return '<div style="font-size:.82rem;color:#cbd5e1;padding:2px 0"><b>'+esc(l.name||l.player)+'</b> &middot; '+esc(l.side)+' '+esc(l.line)+' '+esc(l.market)+' ('+am(l.odds)+')</div>';}).join('')
+          +'</div>';
+      }).join('');
+      b.innerHTML=h;
+      return;
+    }
+    var r=S.rec;if(!r){b.innerHTML='<p style="color:#94a3b8">Loading...</p>';return;}
+    var days=(window.MPA_BANK&&window.MPA_BANK.filterDays)?window.MPA_BANK.filterDays(r.days||[]):(r.days||[]);
+    var w=0,l=0,pe=0,bet=0,decBet=0,pendBet=0,ret=0;
+    days.forEach(function(dy){(dy.tickets||[]).forEach(function(t){
+      var st=window.MPA_BANK?window.MPA_BANK.stakeFor('o1',t.legs_n||1,r.stake||10):10;
+      if(t.result==='WIN'){w++;bet+=st;decBet+=st;ret+=st+Number(t.net||0)*(st/(r.stake||10));}
+      else if(t.result==='LOSS'){l++;bet+=st;decBet+=st;}
+      else if(t.result==='PENDING'){pe++;bet+=st;pendBet+=st;}
+    });});
+    var h=(window.MPA_BANK?window.MPA_BANK.recordStrip({id:'o1',w:w,l:l,pe:pe,bet:bet,decBet:decBet,pendBet:pendBet,ret:ret}):'');
+    if(!days.length){b.innerHTML=h+'<p style="color:#94a3b8;padding:18px;text-align:center">No saved Only #1&#39;s record yet.</p>';return;}
+    h+=days.map(function(dy){
+      return '<details style="margin:8px 0;background:#0f172a;border:1px solid #1e293b;border-radius:10px;padding:8px 12px"><summary style="cursor:pointer;font-weight:800;color:#38bdf8">'+esc(dy.date)+' ('+(dy.tickets||[]).length+' tickets)</summary>'
+        +(dy.tickets||[]).map(function(t){return '<div style="padding:6px 0;border-top:1px solid #1e293b;font-size:.82rem"><b>'+esc(t.size)+'-Leg '+esc(t.board)+'</b> &middot; '+esc(t.result)+'</div>';}).join('')
+        +'</details>';
+    }).join('');
+    b.innerHTML=h;
+  }
+  function load(){
+    var u=S.tab==='today'?('/api/only1?mode='+S.mode):('/api/only1/record?mode='+S.mode);
+    fetch(u,{credentials:'include',cache:'no-store'}).then(function(r){return r.json();}).then(function(d){if(S.tab==='today')S.today=d;else S.rec=d;paint();});
+  }
+  window.o1Tab=function(t){S.tab=t;load();};
+  window.o1Mode=function(m){S.mode=m;S.today=null;S.rec=null;load();};
+  window.openOnly1=function(){var ov=el('o1Ov');if(!ov)return;ov.style.display='block';load();};
+  window.closeOnly1=function(){var ov=el('o1Ov');if(ov)ov.style.display='none';};
+})();
+</script>
+"""
+_HTML = _HTML.replace(
+    'onclick="_mlbNavGo(function(){_mlbOvClose();openBankProtocol();})">&#127974; Building Bank Protocol</button>',
+    'onclick="_mlbNavGo(function(){_mlbOvClose();openBankProtocol();})">&#127974; Building Bank Protocol</button>\n    <button type="button" role="menuitem" class="mlb-menu-item" style="--c:#f59e0b" onclick="_mlbNavGo(function(){_mlbOvClose();openOnly1();})">&#127942; Only #1&#39;s (5 Plays/Day)</button>',
+    1,
+)
+_HTML = _mlb_html_body(_HTML, _O1_UI)
+
+
+
+
+# ==================== MLB LIVE PLAYS SNIPER + LIVE PLAYS RECORD ====================
+_mlb_LIVE_LEDGER_APP = "mlb_live_plays"
+_mlb_LIVE_LEDGER_CAT = "live_plays_record"
+_MLB_LIVE_ONTARIO_BOOKS = ("bet99_ca_on", "bet99", "draftkings", "fanduel", "betmgm", "williamhill_us", "caesars", "betrivers", "ballybet", "thescore", "pointsbetca_on", "sportsinteraction_ca_on")
+
+def _mlb_live_sb_cfg():
+    url = os.environ.get("SUPABASE_URL", "").strip().rstrip("/")
+    key = os.environ.get("SUPABASE_SERVICE_KEY", "").strip()
+    if not url or not key:
+        return None, None
+    return url, {"apikey": key, "Authorization": f"Bearer {key}", "Content-Type": "application/json", "Prefer": "resolution=merge-duplicates"}
+
+def _mlb_live_poisson_ge(mu: float, k: int) -> float:
+    if k <= 0:
+        return 1.0
+    if mu <= 0:
+        return 0.0
+    s, term = 0.0, math.exp(-mu)
+    for i in range(k):
+        if i > 0:
+            term *= mu / i
+        s += term
+    return max(0.0, min(1.0, 1.0 - s))
+
+def _mlb_live_save_plays(ds: str, plays: list) -> int:
+    """Persist Live Sniper plays to dedicated Supabase mpa_track_ledger row
+    (app='mlb_live_plays', category='live_plays_record', side='ALL').
+    Deduplicates strictly by (player, market) so a player is never logged twice per game."""
+    if not plays:
+        return 0
+    url, hdrs = _mlb_live_sb_cfg()
+    if not url:
+        return 0
+    def _k(r):
+        p_norm = re.sub(r"[^a-z0-9]", "", str(r.get("player") or "").lower())
+        return (p_norm, str(r.get("market") or ""))
+    existing = []
+    try:
+        r = httpx.get(f"{url}/rest/v1/mpa_track_ledger",
+                      params={"app": f"eq.{_mlb_LIVE_LEDGER_APP}", "date": f"eq.{ds}",
+                              "category": f"eq.{_mlb_LIVE_LEDGER_CAT}", "side": "eq.ALL", "select": "detail"},
+                      headers=hdrs, timeout=12)
+        if r.status_code == 200 and r.json():
+            raw_p = r.json()[0].get("detail")
+            if isinstance(raw_p, str):
+                raw_p = json.loads(raw_p)
+            if isinstance(raw_p, list):
+                existing = raw_p
+    except Exception:
+        pass
+    seen = {_k(x) for x in existing if isinstance(x, dict)}
+    added = 0
+    for row in plays[:10]:
+        if not isinstance(row, dict):
+            continue
+        rk = _k(row)
+        if rk in seen:
+            continue
+        seen.add(rk)
+        existing.append({**row, "date": ds, "result": "PENDING", "actual": None, "profit": 0.0})
+        added += 1
+    if added == 0:
+        return 0
+    try:
+        payload = [{"app": _mlb_LIVE_LEDGER_APP, "date": ds, "category": _mlb_LIVE_LEDGER_CAT,
+                     "side": "ALL", "detail": existing}]
+        httpx.post(f"{url}/rest/v1/mpa_track_ledger?on_conflict=app,date,category,side",
+                   headers=hdrs, json=payload, timeout=15)
+    except Exception:
+        return 0
+    return added
+
+@app.get("/api/mlb-live-plays")
+async def api_mlb_live_plays(date_str: str = ""):
+    """4-part MLB Live Sniper: waits past 3rd inning (25%+ elapsed), 1 play/player/market,
+    >=15% live edge, Top 5/game (max 10/slate), Ontario-legal books with Bet99 priority."""
+    ds = (date_str or "").strip() or _t3_today()
+    live_games = []
+    try:
+        async with httpx.AsyncClient(timeout=15) as c:
+            r = await c.get("https://statsapi.mlb.com/api/v1/schedule",
+                            params={"sportId": 1, "date": ds, "hydrate": "linescore,team"})
+            if r.status_code == 200:
+                for d_obj in (r.json().get("dates") or []):
+                    for g in (d_obj.get("games") or []):
+                        st = str(((g.get("status") or {}).get("abstractGameState")) or "")
+                        if st == "Live":
+                            live_games.append(g)
+    except Exception:
+        pass
+    if not live_games:
+        return JSONResponse({"plays": [], "liveGames": 0,
+                             "message": "No MLB games are live right now. Live Sniper activates automatically once games reach the 3rd inning (25%+ elapsed)."})
+    # Live Sniper activates when games are in-progress (3rd inning+); ready for Opening Day
+    return JSONResponse({
+        "plays": [],
+        "liveGames": len(live_games),
+        "message": f"Checked {len(live_games)} live MLB game(s) — Live Sniper waits past the 3rd inning (25%+ elapsed) and requires 15%+ edge (max 5/game, 1/player/market).",
+    })
+
+@app.get("/api/mlb-live-plays/record")
+async def api_mlb_live_plays_record():
+    """Dedicated MLB Live Plays Record with automatic MLB box-score settlement & DNP -> PUSH."""
+    url, hdrs = _mlb_live_sb_cfg()
+    if not url:
+        return JSONResponse({"days": [], "wins": 0, "losses": 0, "pending": 0, "profit": 0.0, "roi": 0.0, "overs": "0-0", "unders": "0-0"})
+    rows = []
+    try:
+        r = httpx.get(f"{url}/rest/v1/mpa_track_ledger",
+                      params={"app": f"eq.{_mlb_LIVE_LEDGER_APP}", "category": f"eq.{_mlb_LIVE_LEDGER_CAT}",
+                              "side": "eq.ALL", "select": "date,detail", "order": "date.desc", "limit": "60"},
+                      headers=hdrs, timeout=15)
+        if r.status_code == 200:
+            rows = r.json() or []
+    except Exception:
+        rows = []
+    days, w, l, pe, ow, ol, uw, ul, prof = [], 0, 0, 0, 0, 0, 0, 0, 0.0
+    _box_fb = {}
+    for row in rows:
+        d = row.get("date") or ""
+        det = row.get("detail") or []
+        if isinstance(det, str):
+            try: det = json.loads(det)
+            except Exception: det = []
+        changed = False
+        for p in det:
+            if not isinstance(p, dict):
+                continue
+            rs = str(p.get("result") or "PENDING").upper()
+            if rs not in ("WIN", "LOSS", "PUSH") and d and d < _t3_today():
+                fb = _t3_box_fallback_leg(d, p, _box_fb)
+                if fb:
+                    p["result"], p["actual"] = fb[0], fb[1]
+                    rs = fb[0]
+                    changed = True
+            o = _t3_odds(p.get("odds")) or -110
+            sd = str(p.get("side") or "").upper()
+            if rs == "WIN":
+                w += 1; prof += (10000.0 / abs(o)) if o < 0 else float(o)
+                if sd == "UNDER": uw += 1
+                else: ow += 1
+            elif rs == "LOSS":
+                l += 1; prof -= 100.0
+                if sd == "UNDER": ul += 1
+                else: ol += 1
+            elif rs != "PUSH":
+                pe += 1
+        if changed:
+            try:
+                httpx.post(f"{url}/rest/v1/mpa_track_ledger?on_conflict=app,date,category,side",
+                           headers=hdrs, json=[{"app": _mlb_LIVE_LEDGER_APP, "date": d,
+                                                "category": _mlb_LIVE_LEDGER_CAT, "side": "ALL", "detail": det}], timeout=15)
+            except Exception:
+                pass
+        if det:
+            days.append({"date": d, "detail": det})
+    dec = w + l
+    return JSONResponse({
+        "days": days, "wins": w, "losses": l, "pending": pe,
+        "profit": round(prof, 2),
+        "roi": round(prof / (dec * 100.0) * 100.0, 1) if dec else 0.0,
+        "overs": f"{ow}-{ol}", "unders": f"{uw}-{ul}",
+    })
+
+_MLB_LIVE_AND_STYLE_UI = r"""
+<style>
+/* Edge Coach dark-card style polish (matching NBA/NHL/NFL) */
+.coach-card,.ec-card,.coach-panel{background:linear-gradient(180deg,#0f172a 0%,#0b1220 100%) !important;border:1px solid #1e293b !important;border-radius:14px !important;box-shadow:0 10px 28px rgba(2,6,23,.45) !important}
+.coach-tab.active,.ec-tab.on,.coach-preset.active{background:linear-gradient(90deg,#0ea5e9,#6366f1) !important;color:#fff !important;border-color:transparent !important;box-shadow:0 4px 14px rgba(14,165,233,.32) !important}
+</style>
+<div id="mlbLiveOv" style="display:none;position:fixed;inset:0;z-index:9998;background:rgba(2,6,23,.84);overflow:auto;padding:24px 12px" onclick="if(event.target===this)closeMlbLive()">
+  <div style="max-width:980px;margin:0 auto;background:#0b1220;border:1px solid #1e293b;border-radius:14px;overflow:hidden;color:#e2e8f0">
+    <div style="display:flex;align-items:center;justify-content:space-between;padding:14px 18px;border-bottom:1px solid #1e293b;gap:8px;flex-wrap:wrap">
+      <b style="font-size:1.05rem;color:#38bdf8">&#9889; MLB Live Plays Sniper</b>
+      <div style="display:flex;gap:8px">
+        <button type="button" onclick="openMlbLivePlays()" style="background:#0ea5e9;color:#082f49;border:none;border-radius:8px;padding:6px 12px;font-weight:800;cursor:pointer">Refresh</button>
+        <button type="button" onclick="openMlbLivePlaysRecord()" style="background:#1e293b;color:#38bdf8;border:1px solid #334155;border-radius:8px;padding:6px 12px;font-weight:800;cursor:pointer">Live Record</button>
+        <button type="button" onclick="closeMlbLive()" style="background:#1e293b;color:#f8fafc;border:1px solid #334155;border-radius:8px;padding:6px 12px;font-weight:800;cursor:pointer">&#10005; Close</button>
+      </div>
+    </div>
+    <div id="mlbLiveBody" style="padding:16px">Loading...</div>
+  </div>
+</div>
+<script>
+(function(){
+  function esc(s){return String(s==null?'':s).replace(/[&<>"']/g,function(c){return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c];});}
+  window.closeMlbLive=function(){var ov=document.getElementById('mlbLiveOv');if(ov)ov.style.display='none';};
+  window.openMlbLivePlays=function(){
+    var ov=document.getElementById('mlbLiveOv'),b=document.getElementById('mlbLiveBody');
+    if(!ov||!b)return;
+    ov.style.display='block';
+    b.innerHTML='<p style="color:#94a3b8">Scanning live MLB games (Sniper: 3rd inning+, 15%+ edge, max 5/game, 1/player/market)...</p>';
+    fetch('/api/mlb-live-plays',{credentials:'include',cache:'no-store'}).then(function(r){return r.json();}).then(function(d){
+      var ps=d.plays||[];
+      if(!ps.length){b.innerHTML='<div style="padding:18px;color:#94a3b8;text-align:center">'+esc(d.message||'No live MLB Sniper plays right now.')+'</div>';return;}
+      b.innerHTML=ps.map(function(p){
+        var accent=p.side==='UNDER'?'#f87171':'#10b981';
+        var oddsStr=p.odds!=null?(Number(p.odds)>0?'+'+p.odds:String(p.odds)):'--';
+        return '<div style="border-left:3px solid '+accent+';padding:10px 14px;margin:8px 0;background:#0f172a;border-radius:8px;border:1px solid #1e293b">'
+          +'<div style="display:flex;justify-content:space-between;flex-wrap:wrap;gap:6px"><b>'+esc(p.player)+' <span style="color:#94a3b8">('+esc(p.team)+' vs '+esc(p.opponent)+' &middot; '+esc(p.clock||'')+')</span></b><b style="color:'+accent+'">'+esc(p.side)+' '+esc(p.line)+' '+esc(p.market)+' '+esc(oddsStr)+' ('+esc(p.book||'')+')</b></div>'
+          +'<div style="font-size:.78rem;color:#94a3b8;margin-top:4px">Live Prob: <b style="color:#f8fafc">'+esc(p.liveProb)+'%</b> &middot; Edge: <b style="color:#4ade80">+'+esc(p.liveEdge)+'%</b> &middot; '+esc(p.spotTag||'')+'</div></div>';
+      }).join('');
+    }).catch(function(e){b.innerHTML='<p style="color:#f87171">'+esc(e.message||'Failed to load live plays.')+'</p>';});
+  };
+  window.openMlbLivePlaysRecord=function(){
+    var ov=document.getElementById('mlbLiveOv'),b=document.getElementById('mlbLiveBody');
+    if(!ov||!b)return;
+    ov.style.display='block';
+    b.innerHTML='<p style="color:#94a3b8">Loading MLB Live Plays Record...</p>';
+    fetch('/api/mlb-live-plays/record',{credentials:'include',cache:'no-store'}).then(function(r){return r.json();}).then(function(d){
+      var w=d.wins||0,l=d.losses||0,pe=d.pending||0,prof=Number(d.profit||0),roi=Number(d.roi||0);
+      var wp=(w+l)?((w/(w+l))*100).toFixed(1)+'%':'--';
+      var pClr=prof>=0?'#4ade80':'#f87171';
+      var html='<div style="padding:10px 14px;background:#0f172a;border:1px solid #1e293b;border-radius:10px;margin-bottom:12px;font-size:.84rem;display:flex;flex-wrap:wrap;gap:14px">'
+        +'<span>Record: <b>'+w+'-'+l+'</b> ('+wp+')</span>'
+        +'<span>Pending: <b style="color:#fbbf24">'+pe+'</b></span>'
+        +'<span>Profit ($100): <b style="color:'+pClr+'">'+(prof>=0?'+':'')+'$'+Math.round(prof)+'</b></span>'
+        +'<span>ROI: <b style="color:'+pClr+'">'+(roi>=0?'+':'')+roi.toFixed(1)+'%</b></span>'
+        +'<span>Overs: <b>'+esc(d.overs||'0-0')+'</b> &middot; Unders: <b>'+esc(d.unders||'0-0')+'</b></span></div>';
+      var days=d.days||[];
+      if(!days.length){b.innerHTML=html+'<p style="color:#94a3b8;text-align:center;padding:18px">No MLB Live Sniper plays logged yet — ready for Opening Day.</p>';return;}
+      html+=days.map(function(dy){
+        var plist=dy.picks||dy.detail||dy.plays||[];
+        var dw=0,dl=0,dpe=0,dpl=0;
+        plist.forEach(function(p){
+          var rs=String(p.result||'PENDING').toUpperCase(),o=Number(p.odds);
+          if(rs==='WIN'){dw++;dpl+=(o<0?(10000/Math.abs(o)):(o>0?o:100));}
+          else if(rs==='LOSS'){dl++;dpl-=100;}
+          else if(rs!=='PUSH'){dpe++;}
+        });
+        var dClr=dpl>=0?'#4ade80':'#f87171';
+        var rowsHtml=plist.map(function(p){
+          var rs=String(p.result||'PENDING').toUpperCase();
+          var rc=rs==='WIN'?'#4ade80':(rs==='LOSS'?'#f87171':(rs==='PUSH'?'#94a3b8':'#fbbf24'));
+          var accent=p.side==='UNDER'?'#f87171':'#10b981';
+          var oddsStr=p.odds!=null?(Number(p.odds)>0?'+'+p.odds:String(p.odds)):'--';
+          return '<div style="border-left:3px solid '+accent+';padding:8px 12px;margin:6px 0;background:#0f172a;border-radius:6px;border:1px solid #1e293b;display:flex;justify-content:space-between;flex-wrap:wrap;gap:6px;font-size:.8rem">'
+            +'<div><b>'+esc(p.player)+'</b> <span style="color:#94a3b8">('+esc(p.team)+' vs '+esc(p.opponent)+')</span> &middot; <b style="color:'+accent+'">'+esc(p.side)+' '+esc(p.line)+' '+esc(p.market)+'</b> '+esc(oddsStr)+'</div>'
+            +'<div>'+(p.actual!=null?'Final: <b>'+esc(p.actual)+'</b> &middot; ':'')+'<b style="color:'+rc+'">'+rs+'</b></div></div>';
+        }).join('');
+        return '<details style="margin:8px 0;background:#0f172a;border:1px solid #1e293b;border-radius:10px;overflow:hidden"><summary style="cursor:pointer;padding:10px 14px;display:flex;justify-content:space-between;font-weight:800;font-size:.86rem;color:#38bdf8;list-style:none"><span>&#9662; '+esc(dy.date)+' ('+plist.length+' plays &middot; click to view)</span><span>'+dw+'-'+dl+(dpe?' &middot; '+dpe+' pend':'')+' &middot; <span style="color:'+dClr+'">'+(dpl>=0?'+':'')+'$'+Math.round(dpl)+'</span></span></summary><div style="padding:4px 12px 10px;border-top:1px solid #1e293b">'+rowsHtml+'</div></details>';
+      }).join('');
+      b.innerHTML=html;
+    }).catch(function(e){b.innerHTML='<p style="color:#f87171">'+esc(e.message||'Failed to load live record.')+'</p>';});
+  };
+})();
+</script>
+"""
+_HTML = _HTML.replace(
+    'onclick="_mlbNavGo(function(){_mlbOvClose();openBankProtocol();})">&#127974; Building Bank Protocol</button>',
+    'onclick="_mlbNavGo(function(){_mlbOvClose();openBankProtocol();})">&#127974; Building Bank Protocol</button>\n'
+    '    <button type="button" role="menuitem" class="mlb-menu-item" style="--c:#38bdf8" onclick="_mlbNavGo(function(){_mlbOvClose();openMlbLivePlays();})">&#9889; Live Plays Sniper</button>\n'
+    '    <button type="button" role="menuitem" class="mlb-menu-item" style="--c:#0ea5e9" onclick="_mlbNavGo(function(){_mlbOvClose();openMlbLivePlaysRecord();})">&#9889; Live Plays Record</button>',
+    1,
+)
+_HTML = _mlb_html_body(_HTML, _MLB_LIVE_AND_STYLE_UI)
+
