@@ -5074,7 +5074,6 @@ _HTML = """
         </div>
         <div>
           <div style="color:#86efac;border:1px solid rgba(74,222,128,.35);border-radius:999px;padding:5px 9px;height:max-content;font-size:.62rem;font-weight:900;margin-top:6px;white-space:nowrap;text-align:center">NO INVENTED PLAYS</div>
-          <button onclick="openMlbCoachTrack()" style="width:100%;margin-top:8px;background:linear-gradient(135deg,#0891b2,#0e7490);color:#fff;border:0;border-radius:6px;padding:7px 10px;font-size:.68rem;font-weight:900;cursor:pointer;white-space:nowrap;transition:all .2s ease" onmouseover="this.style.filter='brightness(1.1)'" onmouseout="this.style.filter='none'">Coach Track Record</button>
           <button onclick="showMlbPerfectParlayBuilder()" style="width:100%;margin-top:8px;background:linear-gradient(135deg,#b45309,#7c3aed);color:#fff;border:1px solid rgba(251,191,36,.5);border-radius:6px;padding:8px 10px;font-size:.7rem;font-weight:950;cursor:pointer;white-space:nowrap;box-shadow:0 4px 14px rgba(124,58,237,.22)">&#10024; Perfect Parlay</button>
         </div>
       </div>
@@ -16246,6 +16245,30 @@ footer,footer div:nth-child(n+2){color:#ffffff!important}
 button[onclick="openMlbLivePlays()"]{color:#ffffff!important}
 #back-to-top#back-to-top,#scroll-to-bottom#scroll-to-bottom{background:#27272a!important;color:#ffffff!important;border:1px solid #d4a53a!important}
 </style>"""
+
+
+def _th_bright(m):
+    """Over / Under greens and reds, about 20% brighter."""
+    c = m.group(0)
+    r, g, b, a, hue, sat, light = _th_parse(c)
+    red = hue <= 12 or hue >= 345
+    if a == 0 or sat < .5 or not .2 <= light <= .85 or not (red or 95 <= hue <= 165):
+        return c
+    top = max(r, g, b)
+    k = min(1.2, 255 / top)
+    keep = 1 - (1.2 - k)
+    r, g, b = (min(255, round(v * k * (1 if v == top else keep))) for v in (r, g, b))
+    if c[0] == "#":
+        return "#%02x%02x%02x" % (r, g, b) + (c[7:9] if len(c) == 9 else "")
+    return "rgba(%d,%d,%d,%g)" % (r, g, b, a)
+
+
+_th_plain = _app_theme
+
+
+def _app_theme(page):
+    return _TH_COL.sub(_th_bright, _th_plain(page))
+
 
 @app.get("/")
 async def serve_spa(admin: str = "", token: str = ""):
