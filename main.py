@@ -16244,6 +16244,10 @@ button.pbx-build{color:#121213!important}
 footer,footer div:nth-child(n+2){color:#ffffff!important}
 button[onclick="openMlbLivePlays()"]{color:#ffffff!important}
 #back-to-top#back-to-top,#scroll-to-bottom#scroll-to-bottom{background:#27272a!important;color:#ffffff!important;border:1px solid #d4a53a!important}
+#mlbCoachCard#mlbCoachCard#mlbCoachCard#mlbCoachCard .ncx-pbtn.ov,#mlbCoachCard#mlbCoachCard#mlbCoachCard#mlbCoachCard .mlb-coach-side.over{color:#3dff8b!important;border:1px solid #3dff8b!important;background:rgba(61,255,139,.2)!important}
+#mlbCoachCard#mlbCoachCard#mlbCoachCard#mlbCoachCard .ncx-pbtn.ov:hover,#mlbCoachCard#mlbCoachCard#mlbCoachCard#mlbCoachCard .ncx-pbtn.ov.is-on,#mlbCoachCard#mlbCoachCard#mlbCoachCard#mlbCoachCard .ncx-pbtn.ov.active,#mlbCoachCard#mlbCoachCard#mlbCoachCard#mlbCoachCard .mlb-coach-side.over:hover,#mlbCoachCard#mlbCoachCard#mlbCoachCard#mlbCoachCard .mlb-coach-side.over.is-on,#mlbCoachCard#mlbCoachCard#mlbCoachCard#mlbCoachCard .mlb-coach-side.over.active{background:#16873f!important;border-color:#3dff8b!important;color:#ffffff!important}
+#mlbCoachCard#mlbCoachCard#mlbCoachCard#mlbCoachCard .ncx-pbtn.un,#mlbCoachCard#mlbCoachCard#mlbCoachCard#mlbCoachCard .mlb-coach-side.under{color:#ff6b6b!important;border:1px solid #ff6b6b!important;background:rgba(255,107,107,.2)!important}
+#mlbCoachCard#mlbCoachCard#mlbCoachCard#mlbCoachCard .ncx-pbtn.un:hover,#mlbCoachCard#mlbCoachCard#mlbCoachCard#mlbCoachCard .ncx-pbtn.un.is-on,#mlbCoachCard#mlbCoachCard#mlbCoachCard#mlbCoachCard .ncx-pbtn.un.active,#mlbCoachCard#mlbCoachCard#mlbCoachCard#mlbCoachCard .mlb-coach-side.under:hover,#mlbCoachCard#mlbCoachCard#mlbCoachCard#mlbCoachCard .mlb-coach-side.under.is-on,#mlbCoachCard#mlbCoachCard#mlbCoachCard#mlbCoachCard .mlb-coach-side.under.active{background:#bd2c2c!important;border-color:#ff6b6b!important;color:#ffffff!important}
 </style>"""
 
 
