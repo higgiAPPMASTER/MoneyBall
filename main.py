@@ -16086,6 +16086,167 @@ async def favicon():
     from fastapi.responses import Response
     return Response(status_code=204)
 
+import re
+from functools import lru_cache
+# ── Charcoal & Gold theme ────────────────────────────────────────────────
+# One pass over the finished page so menus, records and pop-ups all match.
+_TH_COL = re.compile(r"(?<![&\x00\w#])(?:#[0-9a-fA-F]{8}|#[0-9a-fA-F]{6}|#[0-9a-fA-F]{3})(?![\w-])|rgba?\(\s*\d+\s*,\s*\d+\s*,\s*\d+\s*(?:,\s*[\d.]+\s*)?\)")
+_TH_DECL = re.compile(r"(?<![\w-])(background(?:-color|-image)?|border(?:-[a-z]+)*|color|outline(?:-color)?|--[\w-]+)(\s*:\s*)([^;{}\"'<>\n]*)")
+_TH_EXACT = {"201c16": "#1b1b1d", "2c261d": "#27272a", "17140f": "#121213", "3d3426": "#36363b",
+             "4a3f2e": "#43434a", "d99a2b": "#d4a53a",
+             "065f46": "#36363b", "047857": "#36363b", "0d9488": "#36363b", "b45309": "#36363b", "c2410c": "#36363b", "be185d": "#36363b"}
+_TH_GOLD = "212,165,58"
+
+
+def _th_parse(c):
+    if c[0] == "#":
+        h = c[1:]
+        if len(h) == 3:
+            h = "".join(ch * 2 for ch in h)
+        r, g, b = (int(h[i:i + 2], 16) for i in (0, 2, 4))
+        a = int(h[6:8], 16) / 255 if len(h) == 8 else 1.0
+    else:
+        v = [float(x) for x in re.findall(r"[\d.]+", c)]
+        r, g, b = v[:3]
+        a = v[3] if len(v) > 3 else 1.0
+    mx, mn = max(r, g, b), min(r, g, b)
+    d, light = mx - mn, (mx + mn) / 510
+    hue = sat = 0.0
+    if d:
+        hue = (((g - b) / d) % 6 if mx == r else (b - r) / d + 2 if mx == g else (r - g) / d + 4) * 60
+        sat = d / (255 - abs(mx + mn - 255))
+    return r, g, b, a, hue, sat, light
+
+
+def _th_out(value, a):
+    if a >= 1:
+        return "\x00" + value
+    r, g, b = (int(value[i:i + 2], 16) for i in (1, 3, 5))
+    return "\x00rgba(%d,%d,%d,%g)" % (r, g, b, a)
+
+
+def _th_map(c, role, selected=False, filled=False):
+    r, g, b, a, hue, sat, light = _th_parse(c)
+    if a == 0:
+        return c
+    brown = "%02x%02x%02x" % (int(r), int(g), int(b))
+    if brown in _TH_EXACT:
+        return _th_out(_TH_EXACT[brown], a)
+    cool = 185 <= hue <= 345 and sat >= .2 and light <= .95 and not (hue > 320 and sat > .6 and light > .3)
+    orange = 14 <= hue <= 50 and sat > .75 and .38 < light < .68
+    if role == "background":
+        if a < .5:
+            return "\x00rgba(%s,%g)" % (_TH_GOLD, a) if (cool or orange) else c
+        if orange:
+            return _th_out("#36363b" if selected else "#d4a53a", a)
+        if cool:
+            return _th_out("#121213" if light < .075 else "#27272a" if light < .35 else "#36363b", a)
+        warm_dark = 20 <= hue <= 50 and sat >= .15 and light < .2
+        if light < .36 and (sat < .2 or warm_dark):
+            if light < .055:
+                return c
+            return _th_out("#121213" if light < .075 else "#1b1b1d" if light < .14 else "#27272a", a)
+        return c
+    if role == "border":
+        if orange:
+            return _th_out("#d4a53a", a)
+        if (cool and light < .45) or (sat < .2 and .08 <= light < .42 and a >= .5) or (200 <= hue <= 240 and sat >= .08 and light < .66):
+            return "\x00rgba(%s,.35)" % _TH_GOLD
+        if cool:
+            return _th_out("#d4a53a", a)
+        return c
+    if role == "accent":
+        if cool or orange:
+            return _th_out("#d4a53a", a)
+        return c
+    # text
+    if light < .3 and (filled or selected):
+        return "\x00#ffffff"
+    if (cool and light >= .3) or (sat < .25 and .25 < light < .62 and a >= .9):
+        return _th_out("#e8e2d4", a)
+    return c
+
+
+def _th_role(prop):
+    if prop.startswith("background"):
+        return "background"
+    if prop.startswith("border") or prop.startswith("outline"):
+        return "border"
+    if prop.startswith("--"):
+        return "accent"
+    return "text"
+
+
+def _th_block(body, selector=""):
+    selected = bool(re.search(r"\.(on|active|is-on|selected|sel)(?![\w-])|aria-(pressed|selected)", selector))
+    filled = False
+    for m in _TH_DECL.finditer(body):
+        if m.group(1).startswith("background"):
+            for c in _TH_COL.findall(m.group(3)):
+                p = _th_parse(c)
+                cool = 185 <= p[4] <= 345 and p[5] >= .2 and p[6] >= .4
+                orange = 20 <= p[4] <= 50 and p[5] > .75 and .38 < p[6] < .68
+                if p[3] >= .5 and (cool or (orange and selected)):
+                    filled = True
+
+    def one(m):
+        role = _th_role(m.group(1))
+        return m.group(1) + m.group(2) + _TH_COL.sub(
+            lambda x: _th_map(x.group(0), role, selected, filled and role == "text"), m.group(3))
+    return _TH_DECL.sub(one, body)
+
+
+def _th_loose(m):
+    """Colours kept in script variables: judge the role from the words just before."""
+    text, start = m.string, m.start()
+    before = text[max(0, start - 90):start]
+    if not re.search(r"(['\"(]|[:,?=]\s*)$", before):
+        return m.group(0)
+    words = re.findall(r"(background|border|color|accent|bg)", before, re.I)
+    last = words[-1].lower() if words else ""
+    p = _th_parse(m.group(0))
+    if last in ("background", "bg") or (last not in ("color", "border", "accent") and p[6] < .35):
+        return _th_map(m.group(0), "background")
+    if last == "border":
+        return _th_map(m.group(0), "border")
+    if p[6] < .3:
+        return _th_map(m.group(0), "background") if p[5] >= .2 else m.group(0)
+    return _th_map(m.group(0), "text")
+
+
+@lru_cache(maxsize=4)
+def _app_theme(page):
+    page = re.sub(r"<style[^>]*>.*?</style>",
+                  lambda s: re.sub(r"([^{}>]*)\{([^{}]*)\}",
+                                   lambda m: m.group(1) + "{" + _th_block(m.group(2), m.group(1)) + "}",
+                                   s.group(0)),
+                  page, flags=re.S)
+    page = _TH_DECL.sub(lambda m: _th_block(m.group(0)), page)
+    page = _TH_COL.sub(_th_loose, page)
+    page = page.replace("\x00", "")
+    i = page.rfind("</body>")
+    return page[:i] + _TH_FINISH + page[i:] if i >= 0 else page
+
+
+_TH_FINISH = """<style>
+.gp{background:#1b1b1d!important}
+.mlb-menu-item{--c:#d4a53a!important}
+button.lock{background:#36363b!important;color:#ffffff!important;border:1px solid #d4a53a!important}
+button.on{background:#36363b!important;color:#ffffff!important;border:1px solid #d4a53a!important}
+button.pbx-build{color:#121213!important}
+.mlb-coach-controls-container{background:#27272a!important}
+.mlb-coach-send{color:#121213!important}
+#mlbCoachCard{background:#1b1b1d!important;border:2px solid #d4a53a!important}
+.mlb-coach-chat-box{background:#27272a!important}
+#runBox{background:#1b1b1d!important;border:2px solid #d4a53a!important}
+#dashboard main{max-width:1112px!important}
+#dashboard main>div{max-width:none!important;margin-left:0!important;margin-right:0!important}
+#dashboard main>.space-y-6{padding-left:0!important;padding-right:0!important}
+footer,footer div:nth-child(n+2){color:#ffffff!important}
+button[onclick="openMlbLivePlays()"]{color:#ffffff!important}
+#back-to-top#back-to-top,#scroll-to-bottom#scroll-to-bottom{background:#27272a!important;color:#ffffff!important;border:1px solid #d4a53a!important}
+</style>"""
+
 @app.get("/")
 async def serve_spa(admin: str = "", token: str = ""):
     import os as _os
@@ -16097,7 +16258,7 @@ async def serve_spa(admin: str = "", token: str = ""):
     html = _HTML.replace('<body class="min-h-screen">', f'<body class="min-h-screen {body_cls}">').replace(
         "</head>",
         f'<script>window.IS_ADMIN = {js_flag};</script></head>', 1)
-    return HTMLResponse(html)
+    return HTMLResponse(_app_theme(html))
 
 
 # ── Daily auto-run scheduler ────────────────────────────────────────────────
