@@ -13610,7 +13610,7 @@ function _trkCatTable(pool,stake,emptyMsg,clickable,rankByHitRate){
   var head='<div style="display:flex;align-items:center;padding:7px 12px;background:#0c1829;border-bottom:1px solid #1e293b"><span style="flex:1;min-width:140px;font-size:.66rem;color:#64748b;font-weight:700;text-transform:uppercase">Category</span><span style="width:64px;text-align:right;font-size:.66rem;color:#64748b;font-weight:700;text-transform:uppercase">Record</span><span style="width:120px;text-align:center;font-size:.66rem;color:#64748b;font-weight:700;text-transform:uppercase">Hit Rate</span><span style="width:80px;text-align:right;font-size:.66rem;color:#64748b;font-weight:700;text-transform:uppercase">Net P/L</span><span style="width:72px;text-align:right;font-size:.66rem;color:#64748b;font-weight:700;text-transform:uppercase">ROI</span></div>';
   if(clickable){ window.__CATV_MAP__=window.__CATV_MAP__||{}; if(window.__CATV_SEQ__==null) window.__CATV_SEQ__=0; }
   var body='';
-  arr.forEach(function(x){ var k=x[0], c=x[1], n=c.w+c.l; if(!n) return; var cfg=CAT_CFG[k]||{lbl:k.split('|').join(' '),icon:'📊'}; var clr=_trkRC(c.w,n), pct=Math.round(c.w/n*100); var hasRoi=c.counted>0, netClr=c.net>=0?'#4ade80':'#f87171'; var _ca='',_cur='',_hint=''; if(clickable){ var _tok='cv'+(window.__CATV_SEQ__++); window.__CATV_MAP__[_tok]={key:k,pool:pool,stake:stake}; _ca=' onclick="_catVerdictPopup(&#39;'+_tok+'&#39;)" title="Tap for green / amber / red breakdown"'; _cur='cursor:pointer;'; _hint=' <span style="color:#475569;font-size:.72rem">\u203a</span>'; } body+='<div'+_ca+' style="display:flex;align-items:center;padding:9px 12px;border-bottom:1px solid #131c2e;'+_cur+'"><span style="flex:1;min-width:140px;color:#e2e8f0;font-weight:600;font-size:.85rem">'+(cfg.icon||'')+' '+cfg.lbl+_hint+'</span><span style="width:64px;text-align:right;font-family:monospace;font-weight:800;color:'+clr+'">'+c.w+'/'+n+'</span><span style="width:120px;display:inline-flex;align-items:center;gap:5px">'+_trkBar(pct,clr)+'<span style="font-size:.72rem;font-family:monospace;font-weight:700;color:'+clr+'">'+pct+'%</span></span><span style="width:80px;text-align:right;font-family:monospace;font-weight:800;color:'+(hasRoi?netClr:'#475569')+'">'+(hasRoi?((c.net>=0?'+$':'\u2212$')+Math.abs(c.net).toFixed(0)):'\u2014')+'</span><span style="width:72px;text-align:right;font-family:monospace;font-weight:700;color:'+(hasRoi?(c.roi>=0?'#4ade80':'#f87171'):'#475569')+'">'+(hasRoi?((c.roi>=0?'+':'\u2212')+Math.abs(c.roi).toFixed(1)+'%'):'\u2014')+'</span></div>'; });
+  arr.forEach(function(x){ var k=x[0], c=x[1], n=c.w+c.l; if(!n) return; var cfg=CAT_CFG[k]||{lbl:k.split('|').join(' '),icon:'📊'}; var clr=_trkRC(c.w,n), pct=Math.round(c.w/n*100); var hasRoi=c.counted>0, netClr=c.net>=0?'#4ade80':'#f87171'; var _ca='',_cur='',_hint=''; if(clickable){ var _tok='cv'+(window.__CATV_SEQ__++); window.__CATV_MAP__[_tok]={key:k,pool:pool,stake:stake}; _ca=' onclick="_catVerdictPopup(&#39;'+_tok+'&#39;)" title="Tap for green / amber / red breakdown"'; _cur='cursor:pointer;'; _hint=' <span style="color:#475569;font-size:.72rem">\u203a</span>'; } body+='<div class="mpa-srow" data-win="'+(c.w/n*100)+'" data-roi="'+(hasRoi?c.roi:'')+'"'+_ca+' style="display:flex;align-items:center;padding:9px 12px;border-bottom:1px solid #131c2e;'+_cur+'"><span style="flex:1;min-width:140px;color:#e2e8f0;font-weight:600;font-size:.85rem">'+(cfg.icon||'')+' '+cfg.lbl+_hint+'</span><span style="width:64px;text-align:right;font-family:monospace;font-weight:800;color:'+clr+'">'+c.w+'/'+n+'</span><span style="width:120px;display:inline-flex;align-items:center;gap:5px">'+_trkBar(pct,clr)+'<span style="font-size:.72rem;font-family:monospace;font-weight:700;color:'+clr+'">'+pct+'%</span></span><span style="width:80px;text-align:right;font-family:monospace;font-weight:800;color:'+(hasRoi?netClr:'#475569')+'">'+(hasRoi?((c.net>=0?'+$':'\u2212$')+Math.abs(c.net).toFixed(0)):'\u2014')+'</span><span style="width:72px;text-align:right;font-family:monospace;font-weight:700;color:'+(hasRoi?(c.roi>=0?'#4ade80':'#f87171'):'#475569')+'">'+(hasRoi?((c.roi>=0?'+':'\u2212')+Math.abs(c.roi).toFixed(1)+'%'):'\u2014')+'</span></div>'; });
   if(!body) body='<div style="color:#64748b;padding:16px;font-size:.83rem">'+(emptyMsg||'No graded picks in this range yet \u2014 fills in as slates go Final.')+'</div>';
   return {html:'<div style="border:1px solid #1e293b;border-radius:12px;overflow:hidden">'+head+body+'</div>', overall:ag.overall};
 }
@@ -26972,3 +26972,133 @@ def _t3_capture_bg():
     except Exception as _exc:
         print(f"[mlb-uni-cap] schedule error: {_exc}")
 
+
+# ─── Sort by Win % / ROI on the track records ────────────────────────────────
+_MPA_SORT_UI = r"""
+<style>
+.mpa-sortbar{display:flex;gap:7px;align-items:center;flex-wrap:wrap;margin:8px 0;color:#ffffff;font-size:.74rem;font-weight:900}
+.mpa-sortbar button{background:#17140f;color:#ffffff;border:1px solid #c29530;border-radius:9px;padding:7px 13px;font-weight:900;font-size:.72rem;cursor:pointer}
+.mpa-sortbar button.on{background:#c29530;color:#17140f}
+th.mpa-sortable{cursor:pointer;text-decoration:underline;text-underline-offset:3px;white-space:nowrap;user-select:none}
+th.mpa-sortable.on{color:#c29530!important}
+</style>
+<script>
+(function(){
+'use strict';
+var STATE={};
+function textOf(el){
+  var out=[],w=document.createTreeWalker(el,NodeFilter.SHOW_TEXT),n;
+  while((n=w.nextNode()))out.push(n.nodeValue);
+  return out.join(' ').replace(/\u2212/g,'-').replace(/,/g,'');
+}
+function num(v){return v===''||v==null||isNaN(parseFloat(v))?null:parseFloat(v);}
+// win % and ROI of one category block, or null when it is not a category record
+function statsOf(el){
+  if(el.classList.contains('mpa-srow'))return {win:num(el.getAttribute('data-win')),roi:num(el.getAttribute('data-roi')),hasRoi:true};
+  if(el.tagName!=='DETAILS'||/-day(\s|$)/.test(el.className))return null;
+  var head=el.querySelector(':scope > summary');if(!head)return null;
+  var t=textOf(head);
+  if(/^[^A-Za-z0-9]*(\d{4}-\d{2}-\d{2}|(Mon|Tue|Wed|Thu|Fri|Sat|Sun)[a-z]*[ ,])/.test(t))return null;
+  var wl=t.match(/(\d+)\s*W\s*\S?\s*(\d+)\s*L/);if(!wl)return null;
+  var w=+wl[1],l=+wl[2],r=t.match(/ROI\s*([+-]?)\s*\$?\s*(\d+(?:\.\d+)?)\s*%|([+-]?\d+(?:\.\d+)?)\s*%\s*ROI/);
+  var roi=r?(r[2]!=null?parseFloat((r[1]||'')+r[2]):parseFloat(r[3])):null;
+  return {win:w+l?100*w/(w+l):null,roi:roi,hasRoi:/ROI/.test(t)};
+}
+function keyFor(el){
+  var p=el;while(p&&!p.id)p=p.parentElement;
+  return p?p.id:'list';
+}
+function sortList(parent,by){
+  var rows=Array.prototype.filter.call(parent.children,function(c){return c.hasAttribute('data-mord');});
+  if(!rows.length)return;
+  var mark=document.createComment('s');
+  var first=rows.slice().sort(function(a,b){return a.compareDocumentPosition(b)&4?-1:1;})[0];
+  parent.insertBefore(mark,first);
+  rows.sort(function(a,b){
+    var i=a.getAttribute('data-mord')-b.getAttribute('data-mord');
+    if(by==='default')return i;
+    var x=statsOf(a)||{},y=statsOf(b)||{};
+    var p=x[by]==null?-Infinity:x[by],q=y[by]==null?-Infinity:y[by];
+    return (p===q?0:(q>p?1:-1))||i;
+  });
+  rows.forEach(function(r){parent.insertBefore(r,mark);});
+  parent.removeChild(mark);
+}
+function enhanceList(parent){
+  var rows=Array.prototype.filter.call(parent.children,function(c){return statsOf(c);});
+  if(rows.length<2)return;
+  var bar=parent.querySelector(':scope > .mpa-sortbar');
+  if(bar&&rows.every(function(r){return r.hasAttribute('data-mord');}))return;
+  if(bar)bar.remove();
+  rows.forEach(function(r,i){r.setAttribute('data-mord',i);});
+  var key=keyFor(parent),hasRoi=rows.some(function(r){return statsOf(r).hasRoi;});
+  bar=document.createElement('div');bar.className='mpa-sortbar';bar.appendChild(document.createTextNode('Sort by:'));
+  [['win','Win %'],['roi','ROI'],['default','Default']].forEach(function(o){
+    if(o[0]==='roi'&&!hasRoi)return;
+    var b=document.createElement('button');b.type='button';b.textContent=o[1];
+    if((STATE[key]||'default')===o[0])b.className='on';
+    b.addEventListener('click',function(ev){
+      ev.preventDefault();ev.stopPropagation();STATE[key]=o[0];
+      Array.prototype.forEach.call(bar.querySelectorAll('button'),function(x){x.classList.toggle('on',x===b);});
+      sortList(parent,o[0]);
+    });
+    bar.appendChild(b);
+  });
+  parent.insertBefore(bar,rows[0]);
+  if(STATE[key]&&STATE[key]!=='default')sortList(parent,STATE[key]);
+}
+function colIndex(tr,th){var n=0;for(var i=0;i<tr.cells.length;i++){if(tr.cells[i]===th)return n;n+=tr.cells[i].colSpan||1;}return -1;}
+function cellAt(tr,col){var n=0;for(var i=0;i<tr.cells.length;i++){n+=tr.cells[i].colSpan||1;if(col<n)return tr.cells[i];}return null;}
+function sortTable(table,head,col){
+  Array.prototype.forEach.call(table.tBodies,function(body){
+    var groups=[];
+    Array.prototype.slice.call(body.rows).forEach(function(tr){
+      if(tr===head||!tr.querySelector('td'))return;
+      if(tr.cells.length===1&&(tr.cells[0].colSpan||1)>1&&groups.length){groups[groups.length-1].rows.push(tr);return;}
+      var cell=cellAt(tr,col),m=textOf(cell||tr).match(/([+-]?\d+(?:\.\d+)?)\s*%/);
+      groups.push({rows:[tr],pin:/^(total|overall|all\b)/i.test((tr.cells[0].textContent||'').trim()),
+        v:cell&&m?parseFloat(m[1]):-Infinity,i:groups.length});
+    });
+    groups.sort(function(a,b){return (a.pin-b.pin)||(a.v===b.v?0:(b.v>a.v?1:-1))||a.i-b.i;});
+    groups.forEach(function(g){g.rows.forEach(function(tr){body.appendChild(tr);});});
+  });
+}
+function enhanceTable(table){
+  if(table.getAttribute('data-msort')||table.classList.contains('r30-table'))return;
+  var head=null;
+  for(var i=0;i<table.rows.length&&i<3&&!head;i++)if(table.rows[i].querySelector('th'))head=table.rows[i];
+  if(!head||head.querySelector('button')||table.rows.length<3)return;
+  var label=function(th){return (th.textContent||'').replace(/[\u25B2\u25BC]/g,'').trim();};
+  var cells=Array.prototype.slice.call(head.cells);
+  if(!cells.some(function(c){return /^(record|w.l|roi)$/i.test(label(c));}))return;
+  var ths=cells.filter(function(c){return /^(win\s*%|win rate|hit rate|hit %|roi)$/i.test(label(c));});
+  if(!ths.length)return;
+  table.setAttribute('data-msort','1');
+  var sig=cells.map(label).join('|');
+  ths.forEach(function(th){
+    var name=label(th);th.classList.add('mpa-sortable');th.title='Sort by '+name+' (highest first)';
+    function apply(){
+      STATE[sig]=name;
+      ths.forEach(function(o){var on=o===th;o.classList.toggle('on',on);o.textContent=label(o)+(on?' \u25BC':'');});
+      sortTable(table,head,colIndex(head,th));
+    }
+    th.addEventListener('click',apply);
+    if(STATE[sig]===name)apply();
+  });
+}
+var queued=false;
+function scan(){
+  queued=false;
+  Array.prototype.forEach.call(document.querySelectorAll('table'),enhanceTable);
+  var parents=[];
+  Array.prototype.forEach.call(document.querySelectorAll('details,.mpa-srow'),function(el){
+    if(parents.indexOf(el.parentElement)<0&&statsOf(el))parents.push(el.parentElement);
+  });
+  parents.forEach(enhanceList);
+}
+new MutationObserver(function(){if(!queued){queued=true;setTimeout(scan,150);}}).observe(document.documentElement,{childList:true,subtree:true});
+scan();
+})();
+</script>
+"""
+_HTML = (lambda h, i: h[:i] + _MPA_SORT_UI + h[i:])(_HTML, _HTML.rindex("</body>"))
