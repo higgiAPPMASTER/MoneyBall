@@ -6695,8 +6695,9 @@ function askMlbCoach() {
     window.__MPK_EACH__=false;
     var eachSide=window._MLB_COACH_SIDE_FILTER||'',eachRows=[];
     window.mpaMkt.keys().forEach(function(mk){
+      var perSide={};   // 10 Overs and 10 Unders
       eachRows=eachRows.concat(pool.filter(function(p){return p.market===mk&&p.edge>0&&(!eachSide||p.side===eachSide);})
-        .sort(function(a,b){return b.edge-a.edge;}).slice(0,10));
+        .sort(function(a,b){return b.edge-a.edge;}).filter(function(p){perSide[p.side]=(perSide[p.side]||0)+1;return perSide[p.side]<=10;}));
     });
     _mlbCoachRender(question+(eachSide?' · '+eachSide+' only':''),eachRows,props.length,false,gameLabel,false,false,'');
     return;
@@ -16486,6 +16487,32 @@ tr .mpk-sec{margin:4px 0 0}
 })();
 </script>"""
 _TH_FINISH += _MKT_UI
+_TH_FINISH += r"""<script>
+(function(){
+  var box=document.getElementById('mlbCoachAnswer');if(!box)return;
+  function shut(){
+    box.innerHTML='';box.style.display='none';
+    var q=document.getElementById('mlbCoachInput');
+    if(q)q.value='';
+    var a=q&&q.getClientRects().length?q:document.getElementById('mlbCoachCard');
+    if(a){var y=a.getBoundingClientRect().top+window.pageYOffset-window.innerHeight/3;window.scrollTo({top:Math.max(0,y),behavior:'smooth'});}
+  }
+  function btn(cls){
+    var d=document.createElement('div');d.className=cls;d.style.cssText='display:flex;justify-content:flex-end;margin:10px 0';
+    var b=document.createElement('button');b.type='button';b.innerHTML='&#10005; Close';
+    b.style.cssText='background:#17140f;color:#ffffff;border:1px solid #c29530;border-radius:9px;padding:8px 18px;font-size:.84rem;font-weight:800;cursor:pointer';
+    b.onclick=shut;d.appendChild(b);return d;
+  }
+  function add(){
+    if(!box.firstElementChild)return;
+    if(!box.querySelector(':scope>.coach-close-top'))box.insertBefore(btn('coach-close-top'),box.firstChild);
+    var end=box.querySelector(':scope>.coach-close-end');
+    if(box.querySelector('[data-mk]')||box.children.length>6){if(!end)box.appendChild(btn('coach-close-end'));else if(end!==box.lastElementChild)box.appendChild(end);}
+  }
+  new MutationObserver(add).observe(box,{childList:true});
+  add();
+})();
+</script>"""
 _TH_FINISH += r"""<style>#mlbCoachCard .mpk{margin:0 0 10px}</style>
 <script>
 (function(){
