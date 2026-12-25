@@ -16269,6 +16269,7 @@ button[onclick="openMlbLivePlays()"]{color:#ffffff!important}
 #mlbCoachCard#mlbCoachCard#mlbCoachCard#mlbCoachCard .mlb-coach-side.over.active,#mlbCoachCard#mlbCoachCard#mlbCoachCard#mlbCoachCard .mlb-coach-side.under.active{filter:brightness(1.18);box-shadow:0 0 0 3px rgb(212 165 58 / .75)!important}
 #mlbCoachCard#mlbCoachCard#mlbCoachCard#mlbCoachCard .mlb-coach-preset{font-family:Arial,sans-serif!important;font-size:12.8px!important;font-weight:800!important;line-height:1.3!important;overflow-wrap:break-word}
 </style>"""
+_TH_FINISH += "<style>body main>div:first-child:has(>h1){margin-top:clamp(16px,11vh,120px)!important}</style>"
 
 _MKT_UI = r"""<style>
 .mpk{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin:10px 0;width:100%}
