@@ -17937,7 +17937,7 @@ def _t3_build(capture: bool = True, full: bool = False, month: str = "", win: bo
             else:
                 ranked = (hist[("ranked_winfull" if full else "ranked_win") if win else ("ranked_full" if full else "ranked")].get(n) or {}).get(g) or []
             prev = saved_sizes.get(sk)
-            locked = bool(prev) and any(_t3_started(l, now_utc) for par in prev for l in par.get("legs") or [])
+            locked = bool(prev) and _t3_hold([l for par in prev for l in par.get("legs") or []], now_utc)
             if locked:
                 picks = prev
                 for par in picks:
@@ -18906,7 +18906,7 @@ def _bp_build(capture: bool = True, dow: str = "", slate: str = "", mode: str = 
         key = "\u241f".join((g, sec, board, side, system))
         hist = {"bets": bets, "win": win, "roi": roi}
         prev = saved_t.get(tid)
-        if prev and prev.get("legs") and any(_t3_started(l, now_utc) for l in prev["legs"]):
+        if prev and prev.get("legs") and _t3_hold(prev["legs"], now_utc):
             t = dict(prev, hist=hist, locked=True, saved=True)
             t["legs"] = [dict(l, started=_t3_started(l, now_utc)) for l in prev["legs"]]
             if n == 1:
@@ -18977,7 +18977,7 @@ def _bp_build(capture: bool = True, dow: str = "", slate: str = "", mode: str = 
     listed = {t["id"] for t in out}
     for tid, prev in saved_t.items():
         # A ticket already locked today stays, even if today's list update dropped its category.
-        if tid in listed or not prev.get("legs") or not any(_t3_started(l, now_utc) for l in prev["legs"]):
+        if tid in listed or not prev.get("legs") or not _t3_hold(prev["legs"], now_utc):
             continue
         t = dict(prev, hist={}, locked=True, saved=True,
                  note="Saved and locked before today's category list changed.")
@@ -21915,7 +21915,7 @@ def _dw_build(capture: bool = True, dow: str = "", slate: str = "", cat: str = _
                 "roi": round((c.get("roi") or 0) / 100, 3), "wins": c.get("wins"),
                 "losses": c.get("losses"), "wrank": wrank, "roi_rank": c.get("rank")}
         prev = saved_t.get(tid)
-        if prev and prev.get("legs") and any(_t3_started(l, now_utc) for l in prev["legs"]):
+        if prev and prev.get("legs") and _t3_hold(prev["legs"], now_utc):
             t = dict(prev, hist=hist, locked=True, saved=True)
             t["legs"] = [dict(l, started=_t3_started(l, now_utc)) for l in prev["legs"]]
             if n == 1:
@@ -21994,7 +21994,7 @@ def _dw_build(capture: bool = True, dow: str = "", slate: str = "", cat: str = _
     listed = {t["id"] for t in out}
     for tid, prev in saved_t.items():
         # A ticket already locked today stays, even if today's list changed.
-        if tid in listed or not prev.get("legs") or not any(_t3_started(l, now_utc) for l in prev["legs"]):
+        if tid in listed or not prev.get("legs") or not _t3_hold(prev["legs"], now_utc):
             continue
         t = dict(prev, hist={}, locked=True, saved=True,
                  note="Saved and locked before today's category list changed.")
@@ -22376,7 +22376,7 @@ def _tpp_build(capture: bool = True, dow: str = "", slate: str = "", mode: str =
     for prev in saved_t:
         if (prev.get("legs_n") or len(prev["legs"])) != 1:
             continue
-        if not any(_t3_started(l, now_utc) for l in prev["legs"]):
+        if not _t3_hold(prev["legs"], now_utc):
             continue
         c_i = info.get(prev.get("id"))
         t = dict(prev, hist=_tpp_hist(*c_i) if c_i else {}, locked=True, saved=True)
@@ -22429,7 +22429,7 @@ def _tpp_build(capture: bool = True, dow: str = "", slate: str = "", mode: str =
     by_size = {1: singles, 2: [], 3: [], 4: [], 5: []}
     for n, tid, label, idxs in _TPP_COMBOS:
         prev = saved_by_id.get(tid)
-        if prev and any(_t3_started(l, now_utc) for l in prev["legs"]):
+        if prev and _t3_hold(prev["legs"], now_utc):
             t = dict(prev, hist={}, locked=True, saved=True)
             t["legs"] = [dict(l, started=_t3_started(l, now_utc)) for l in prev["legs"]]
             by_size[n].append(t)
@@ -22849,7 +22849,7 @@ def _nbtp_build(capture: bool = True) -> dict:
     # Preserve any already-locked started tickets first so we never duplicate their players/combos
     locked_by_size = {1: [], 2: [], 3: [], 4: [], 5: []}
     for tid, prev in saved_t.items():
-        if prev.get("legs") and any(_t3_started(l, now_utc) for l in prev["legs"]):
+        if prev.get("legs") and _t3_hold(prev["legs"], now_utc):
             ln = int(prev.get("legs_n") or len(prev["legs"]))
             t = dict(prev, locked=True, saved=True)
             t["legs"] = [dict(l, started=_t3_started(l, now_utc)) for l in prev["legs"]]
@@ -23491,7 +23491,7 @@ def _ea_build_fade(capture: bool = True) -> dict:
     locked_tks = []
     locked_players = set()
     for t in (saved.get("tickets") or []):
-        if any(_t3_started(l, now_utc) for l in (t.get("legs") or [])):
+        if _t3_hold((t.get("legs") or []), now_utc):
             locked_tks.append(dict(t, locked=True))
             for l in (t.get("legs") or []):
                 locked_players.add(_t3_name(l.get("name")))
@@ -23555,7 +23555,7 @@ def _ea_build_stacks(capture: bool = True) -> dict:
     locked_tks = []
     locked_teams = set()
     for t in (saved.get("tickets") or []):
-        if any(_t3_started(l, now_utc) for l in (t.get("legs") or [])):
+        if _t3_hold((t.get("legs") or []), now_utc):
             locked_tks.append(dict(t, locked=True))
             for l in (t.get("legs") or []):
                 if l.get("team"):
@@ -23672,7 +23672,7 @@ def _ea_build_rest_alt(capture: bool = True) -> dict:
     saved = _t3_snap_read(today, cat) or {}
     locked_tks, locked_players = [], set()
     for t in (saved.get("tickets") or []):
-        if any(_t3_started(l, now_utc) for l in (t.get("legs") or [])):
+        if _t3_hold((t.get("legs") or []), now_utc):
             locked_tks.append(dict(t, locked=True))
             for l in (t.get("legs") or []):
                 locked_players.add(_t3_name(l.get("name")))
@@ -24251,6 +24251,7 @@ def _dmp_build(mode: str = "1", capture: bool = True) -> dict:
             saved = _t3_snap_read(today, snap_cat)
         except Exception as exc:
             print(f"[daily-master-plan] saved tickets read error: {exc!r}")
+            capture = False  # never save over tickets that could not be read
     saved_by_id = {}
     for st_t in ((saved or {}).get("tickets") or []):
         if isinstance(st_t, dict) and st_t.get("tid") and st_t.get("legs"):
@@ -24306,7 +24307,7 @@ def _dmp_build(mode: str = "1", capture: bool = True) -> dict:
             total_slots += 1
             tid = f"dmp|{mode}|{item['name']}|{sz}"
             prev = saved_by_id.get(tid)
-            if prev and any(_t3_started(l, now_utc) for l in (prev.get("legs") or [])):
+            if prev and _t3_hold((prev.get("legs") or []), now_utc):
                 # Keep pregame locked ticket once any leg starts (dedupe identical leg sets across branches)
                 _lsig = tuple(sorted(str(l.get("gk") or "").lower() for l in (prev.get("legs") or [])))
                 if _lsig in used_ticket_sigs:
@@ -24373,6 +24374,40 @@ def _dmp_build(mode: str = "1", capture: bool = True) -> dict:
             "start_rank": start_i + 1,
             "tickets": tickets,
         })
+
+    # Tickets already saved today stay on screen even if today's plan has since changed.
+    listed = {t.get("tid") for s in sections for it in s["items"] for t in it["tickets"] if t.get("saved")}
+    for tid, prev in saved_by_id.items():
+        if tid in listed or not _t3_hold(prev.get("legs"), now_utc):
+            continue
+        title = prev.get("sec") or "Saved today"
+        sec_obj = sec_map.get(title)
+        if sec_obj is None:
+            sec_obj = sec_map[title] = {"title": title, "items": []}
+            sections.append(sec_obj)
+        # It takes the place of a not-yet-saved ticket of the same size in its section.
+        for it in sec_obj["items"]:
+            new = [t for t in it["tickets"] if t.get("ready") and t.get("tid") not in saved_by_id
+                   and t.get("legs_n") == prev.get("legs_n")]
+            if new:
+                it["tickets"].remove(new[-1])
+                flat_save[:] = [t for t in flat_save if t.get("tid") != new[-1].get("tid")]
+                break
+        t_obj = dict(prev, ready=True, locked=True, saved=True)
+        t_obj["legs"] = [dict(l, started=bool(_t3_started(l, now_utc))) for l in (prev.get("legs") or [])]
+        item = next((it for it in sec_obj["items"] if it["name"] == prev.get("name")), None)
+        if item is None:
+            item = {"name": prev.get("name") or "", "tag": prev.get("tag") or "", "note": "", "best": "",
+                    "worst": "", "today_dow": None, "start_rank": (prev["legs"][0].get("board_rank") or 1),
+                    "tickets": []}
+            sec_obj["items"].append(item)
+        item["tickets"].append(t_obj)
+        flat_save.append(prev)
+    for s in sections:
+        s["items"] = [it for it in s["items"] if it["tickets"]]
+    sections = [s for s in sections if s["items"]]
+    ready_count = sum(1 for s in sections for it in s["items"] for t in it["tickets"] if t.get("ready"))
+    total_slots = sum(len(it["tickets"]) for s in sections for it in s["items"])
 
     if capture and flat_save:
         old = [t for t in ((saved or {}).get("tickets") or []) if isinstance(t, dict)]
@@ -25013,6 +25048,7 @@ def _slg_eval_ticket(cat_meta: dict, rows: list, sz: int, day_quotes: dict):
                 "line_gap": gap,
                 "worse_vs": ", ".join(worse_others[:3]),
                 "tipoff": r.get("tipoff") or r.get("commence_time") or "",
+                "start": r.get("start") or "",
             })
         if present == sz:
             comb = _slg_comb_odds(odds_list)
@@ -25129,6 +25165,84 @@ def _slg_biggest_gaps(tb: dict, day_quotes: dict) -> list:
     return gaps[:30]
 
 
+def _t3_hold(legs, now_utc) -> bool:
+    """A ticket saved for the day stays. It is only rebuilt when a player is
+    ruled out before the game starts."""
+    legs = [l for l in (legs or []) if isinstance(l, dict)]
+    if not legs:
+        return False
+    if any(_t3_started(l, now_utc) for l in legs):
+        return True
+    try:
+        today = _t3_today()
+        pass
+    except Exception as exc:
+        print(f"[t3] injury check unavailable: {exc}")
+    return True
+
+
+def _slg_keep_day(today, snap_cat, groups, top_by_size, now_utc, capture, meta) -> bool:
+    """Line Gaps: show the tickets already saved for today, fill only the empty
+    places, and never drop or rewrite a saved ticket."""
+    try:
+        rows = _t3_read({"app": f"eq.{_T3_APP}", "date": f"eq.{today}", "category": f"eq.{snap_cat}",
+                         "side": "eq.ALL", "select": "detail", "limit": "1"}) or []
+        old = [t for t in (((rows[0].get("detail") if rows else None) or {}).get("tickets") or [])
+               if isinstance(t, dict)]
+    except Exception as exc:
+        print(f"[slg] saved tickets read error: {exc!r}")
+        return False  # never save over tickets that could not be read
+
+    def sig(t):
+        return tuple(sorted((_t3_name(l.get("player") or ""), str(l.get("stat") or ""), str(l.get("side") or ""))
+                            for l in (t.get("legs") or [])))
+
+    def cat(t):
+        return " ".join(str(t.get("category") or "").lower().split())
+
+    merged = []
+    for g in groups:
+        sz = g["size"]
+        cms = {c.get("key"): c for c in (top_by_size.get(sz) or [])}
+        held = sorted((t for t in old if int(t.get("size") or len(t.get("legs") or [])) == sz
+                       and _t3_hold(t.get("legs"), now_utc)), key=lambda t: int(t.get("rank") or 9))[:3]
+        shown, saving = [], []
+        for t in held:
+            cm = cms.get(t.get("key")) or {}
+            view = {"cat_wins": cm.get("wins", 0), "cat_losses": cm.get("losses", 0),
+                    "cat_win_pct": cm.get("win_pct", 0), "cat_roi": cm.get("roi", 0),
+                    "side": cm.get("side") or cm.get("side_lbl") or "", "comparisons": []}
+            view.update(t)
+            shown.append(view)
+            saving.append(t)
+        sigs = {sig(t) for t in held}
+        cats = {cat(t) for t in held}
+        ranks = {int(t.get("rank") or 0) for t in held}
+        for t in g["tickets"]:
+            if len(shown) >= 3:
+                break
+            if sig(t) in sigs or cat(t) in cats:
+                continue
+            t = dict(t, rank=next(n for n in (1, 2, 3) if n not in ranks))
+            ranks.add(t["rank"])
+            shown.append(t)
+            if not any(_t3_started(l, now_utc) for l in t.get("legs") or []):
+                saving.append(t)
+        g["tickets"] = sorted(shown, key=lambda t: int(t.get("rank") or 9))
+        merged.extend(saving)
+    if not capture or not merged:
+        return False
+    if merged == old:
+        return True
+    try:
+        return bool(_t3_upsert([{"app": _T3_APP, "date": today, "category": snap_cat, "side": "ALL",
+                                 "wins": 0, "losses": 0, "locked": False,
+                                 "detail": dict(meta, tickets=merged, updated_at=now_utc.isoformat())}]))
+    except Exception as exc:
+        print(f"[slg] snapshot save error: {exc!r}")
+        return False
+
+
 def _slg_build(scope: str = "dow", sort_by: str = "roi", capture: bool = True, refresh: bool = False) -> dict:
     from datetime import date as _d_date, datetime as _dt, timezone as _tz
     scope = "all" if str(scope).lower() == "all" else "dow"
@@ -25190,34 +25304,9 @@ def _slg_build(scope: str = "dow", sort_by: str = "roi", capture: bool = True, r
 
     biggest = _slg_biggest_gaps(tb, day_quotes)
 
-    # Save pregame snapshot to isolated Track Record row (merge pregame only)
-    snap_cat = _SLG_SNAP_CATS[(scope, sort_by)]
-    saved_ok = False
-    if capture and flat_save:
-        try:
-            existing_rows = _t3_read({
-                "app": f"eq.{_T3_APP}", "date": f"eq.{today}",
-                "category": f"eq.{snap_cat}", "side": "eq.ALL", "select": "detail,locked", "limit": "1",
-            }) or []
-            old_det = (existing_rows[0].get("detail") if existing_rows else None) or {}
-            old_t = [t for t in (old_det.get("tickets") or []) if isinstance(t, dict)]
-            # Keep started tickets frozen, update unstarted
-            keep = []
-            frozen_keys = set()
-            for ot in old_t:
-                started = any(lg.get("tipoff") and _nba_tip_started(lg["tipoff"], now_utc) for lg in (ot.get("legs") or []))
-                if started:
-                    keep.append(ot)
-                    frozen_keys.add((ot.get("size"), ot.get("rank")))
-            merged = list(keep) + [nt for nt in flat_save if (nt["size"], nt["rank"]) not in frozen_keys]
-            if merged:
-                saved_ok = bool(_t3_upsert([{
-                    "app": _T3_APP, "date": today, "category": snap_cat, "side": "ALL",
-                    "wins": 0, "losses": 0, "locked": False,
-                    "detail": {"scope": scope, "sort_by": sort_by, "dow": dow_name, "tickets": merged, "updated_at": now_utc.isoformat()},
-                }]))
-        except Exception as exc:
-            print(f"[slg] snapshot save error: {exc!r}")
+    # Save pregame snapshot to isolated Track Record row
+    saved_ok = _slg_keep_day(today, _SLG_SNAP_CATS[(scope, sort_by)], groups, top_by_size, now_utc, capture,
+                             {"scope": scope, "sort_by": sort_by, "dow": dow_name})
 
     res = {
         "date": today,
