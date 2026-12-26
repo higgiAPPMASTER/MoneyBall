@@ -6450,7 +6450,7 @@ function runMlbCoachHistoryTop10(){
     var historyColor=h.rate>=70?'#4ade80':(h.rate>=55?'#fbbf24':'#f87171');
     return '<tr'+(clickKey?' onclick="_playerForm(&#39;'+clickKey+'&#39;)" style="cursor:pointer" title="Click to open this player card"':'')+'>'
       +'<td>'+(i+1)+'</td>'
-      +'<td><b style="color:#fff;text-decoration:underline;text-decoration-style:dotted;text-underline-offset:2px">'+_mlbEsc(p.player)+'</b><br><span style="color:#64748b">'+_mlbEsc(p.team)+' vs '+_mlbEsc(p.opp)+'</span></td>'
+      +'<td><b class="mpa-nm" style="color:#fff">'+_mlbEsc(p.player)+'</b><br><span style="color:#64748b">'+_mlbEsc(p.team)+' vs '+_mlbEsc(p.opp)+'</span></td>'
       +'<td>'+_mlbEsc(p.market)+'<br><b style="color:'+(side==='OVER'?'#4ade80':'#f87171')+'">'+side+' '+_mlbEsc(p.line)+'</b></td>'
       +'<td><b style="color:'+historyColor+'">'+h.hits+'/'+h.total+' ('+h.rate.toFixed(1)+'%)</b><br><span style="color:#64748b;font-size:.6rem">vs '+_mlbEsc(p.opp)+'</span></td>'
       +'<td><b style="color:#7dd3fc">'+_mlbEsc(dn.value)+'</b><br><span style="color:#64748b;font-size:.6rem">'+_mlbEsc(dn.label)+'</span></td>'
@@ -6654,11 +6654,24 @@ function askMlbCoach() {
                           q.indexOf('100 percent')>=0;
   var requestedTeams = _mlbCoachRequestedTeams(question, props);
   var gameLabel = '';
+  // Any odds the user types: two numbers are the range; one number means 50 either side,
+  // or an open end with "or better" / "or worse".
+  var typedOdds=(q.match(/[+-][0-9]{3,4}/g)||[]).map(Number),minOdds=null,maxOdds=null;
+  if(typedOdds.length>=2){minOdds=Math.min(typedOdds[0],typedOdds[1]);maxOdds=Math.max(typedOdds[0],typedOdds[1]);}
+  else if(typedOdds.length===1){
+    var typed=typedOdds[0];
+    if(/or (better|higher|longer)/.test(q)){minOdds=typed;maxOdds=100000;}
+    else if(/or (worse|lower|shorter)/.test(q)){minOdds=-100000;maxOdds=typed;}
+    else{minOdds=typed-50;maxOdds=typed+50;}
+  }
 
   var isHitterQ = q.indexOf('hitter')>=0 || q.indexOf('batter')>=0 || q.indexOf('hit')>=0 || q.indexOf('total bases')>=0 || q.indexOf('production')>=0;
   var isPitcherQ = q.indexOf('pitcher')>=0 || q.indexOf('pitching')>=0 || (q.indexOf('strikeout')>=0 && q.indexOf('batter')<0) || q.indexOf('hits allowed')>=0 || q.indexOf('outs')>=0 || q.indexOf('earned runs')>=0 || q.indexOf('walks allowed')>=0;
 
   var pool = _mlbCoachApplyGameFilter(props);
+  if(minOdds!==null) pool=pool.filter(function(p){
+    return p.odds!=null && Number(p.odds)>=minOdds && Number(p.odds)<=maxOdds;
+  });
   if(window._MLB_COACH_GAME_FILTER!==null){
     var selectedCount=Object.keys(window._MLB_COACH_GAME_FILTER).filter(function(k){
       return window._MLB_COACH_GAME_FILTER[k];
@@ -6831,7 +6844,7 @@ function _mlbCoachRender(question, rows, totalPriced, isSafest, gameLabel, allow
     var edgeText=p.edge==null||!isFinite(Number(p.edge))
       ?'<span style="color:#64748b">N/A</span>'
       :_mlbCoachSigned(p.edge)+' pts';
-    return '<tr data-mk="'+_mlbEsc(p.market)+'" data-sd="'+_mlbEsc(p.side)+'"'+(clickKey?' onclick="_playerForm(&#39;'+clickKey+'&#39;)" style="cursor:pointer" title="Click to open this player card"':'')+'><td><span class="mpk-n">'+(i+1)+'</span></td><td><b style="color:#fff;text-decoration:underline;text-decoration-style:dotted;text-underline-offset:2px">'+_mlbEsc(p.player)+'</b><br><span style="color:#64748b">'+_mlbEsc(p.team)+' vs '+_mlbEsc(p.opp)+'</span>'+coachGameLabel+'</td>'
+    return '<tr data-mk="'+_mlbEsc(p.market)+'" data-sd="'+_mlbEsc(p.side)+'"'+(clickKey?' onclick="_playerForm(&#39;'+clickKey+'&#39;)" style="cursor:pointer" title="Click to open this player card"':'')+'><td><span class="mpk-n">'+(i+1)+'</span></td><td><b class="mpa-nm" style="color:#fff">'+_mlbEsc(p.player)+'</b><br><span style="color:#64748b">'+_mlbEsc(p.team)+' vs '+_mlbEsc(p.opp)+'</span>'+coachGameLabel+'</td>'
       +'<td>'+_mlbEsc(p.market)+'<br><b style="color:'+(p.side==='OVER'?'#4ade80':'#f87171')+'">'+p.side+' '+_mlbEsc(p.line)+'</b>'+(p.proj!=null?' <span style="color:#94a3b8;font-size:.6rem">proj '+_mlbEsc(p.proj.toFixed(2))+'</span>':'')+'</td>'
       +'<td>'+_mlbCoachOdds(p.odds)+'<br><span style="color:#64748b;font-size:.6rem">'+_mlbEsc(p.book)+'</span></td>'
       +'<td>'+Number(p.appProb||0).toFixed(1)+'%</td><td>'+impliedText+'</td>'
@@ -7074,7 +7087,7 @@ function handleEvent(ev) {
     case 'log': case 'step1_done': appendLog(ev.msg, ev.msg.startsWith('✅') ? 'ok' : 'info'); break;
     case 'cached': appendLog(ev.msg, 'cached'); break;
     case 'progress': setProgress(Math.round((ev.current/ev.total)*80), `${ev.current}/${ev.total}: ${ev.name}`); break;
-    case 'player_ok': appendLog(`  ✅ ${pad(ev.name,22)} S1:${ev.s1}  S2:${ev.s2}  S3:${ev.s3}  ${ev.side} vs ${ev.opp}  → ${ev.total}pts`, 'ok'); break;
+    case 'player_ok': appendLog(`  ✅ ${pad(ev.name,22)} S1:${ev.s1}  S2:${ev.s2}  S3:${ev.s3}  ${ev.side} ${ev.side==="AWAY"?"@":"vs"} ${ev.opp}  → ${ev.total}pts`, 'ok'); break;
     case 'player_dq': appendLog(`  ❌ ${pad(ev.name,22)} S1:${ev.s1}  S2:${ev.s2}  S3:${ev.s3}  DQ: ${ev.reason}`, 'dq'); break;
     case 'player_skip': appendLog(`  — ${pad(ev.name,22)} No game today`, 'skip'); break;
     case 'dn_ok': appendLog(`  ✅ ${pad(ev.name,22)} ${ev.label} ${ev.display}`, 'ok'); break;
@@ -8029,7 +8042,7 @@ function _pkForm(key){
     <div style="display:flex;justify-content:space-between;align-items:center;padding:16px 18px;border-bottom:1px solid #1e293b">
       <div>
         <div style="font-weight:800;font-size:1.05rem;color:#fff">${p.name}</div>
-        <div style="color:#94a3b8;font-size:.78rem">${p.side||''} vs ${p.opp||''} · K Line ${lineTxt}</div>
+        <div style="color:#94a3b8;font-size:.78rem">${p.side||''} ${p.side==="AWAY"?"@":"vs"} ${p.opp||''} · K Line ${lineTxt}</div>
       </div>
       <button onclick="document.getElementById('pk-modal').style.display='none'" style="background:#1e293b;border:none;color:#cbd5e1;width:30px;height:30px;border-radius:8px;cursor:pointer;font-size:1rem">✕</button>
     </div>
@@ -8233,7 +8246,7 @@ function _ppForm(key){
   ov.innerHTML='<div style="background:#0f172a;border:1px solid #1e293b;border-radius:16px;max-width:440px;width:100%;max-height:88vh;overflow:auto;box-shadow:0 20px 60px rgba(0,0,0,.5)">'
     +'<div style="display:flex;justify-content:space-between;align-items:center;padding:16px 18px;border-bottom:1px solid #1e293b">'
       +'<div><div style="font-weight:800;font-size:1.05rem;color:#fff">'+p.name+'</div>'
-      +'<div style="color:#94a3b8;font-size:.78rem">'+(p.side||'')+' vs '+(p.opp||'')+' \u00b7 '+(p.label||'')+' Line '+lineTxt+'</div></div>'
+      +'<div style="color:#94a3b8;font-size:.78rem">'+(p.side||'')+(p.side==="AWAY"?" @ ":" vs ")+(p.opp||'')+' \u00b7 '+(p.label||'')+' Line '+lineTxt+'</div></div>'
       +'<button onclick="document.getElementById(&#39;pp-modal&#39;).style.display=&#39;none&#39;" style="background:#1e293b;border:none;color:#cbd5e1;width:30px;height:30px;border-radius:8px;cursor:pointer;font-size:1rem">\u2715</button>'
     +'</div>'
     +'<div style="padding:14px 18px">'
@@ -8515,7 +8528,7 @@ function _hitForm(key){
     <div style="display:flex;justify-content:space-between;align-items:center;padding:16px 18px;border-bottom:1px solid #1e293b">
       <div>
         <div style="font-weight:800;font-size:1.05rem;color:#fff">${name}</div>
-        <div style="color:#94a3b8;font-size:.78rem">${p.side||''} vs ${p.opp||''} · ${goal}</div>
+        <div style="color:#94a3b8;font-size:.78rem">${p.side||''} ${p.side==="AWAY"?"@":"vs"} ${p.opp||''} · ${goal}</div>
       </div>
       <button onclick="document.getElementById('hit-modal').style.display='none'" style="background:#1e293b;border:none;color:#cbd5e1;width:30px;height:30px;border-radius:8px;cursor:pointer;font-size:1rem">&#x2715;</button>
     </div>
@@ -8563,7 +8576,7 @@ function _runsForm(key){
     <div style="display:flex;justify-content:space-between;align-items:center;padding:16px 18px;border-bottom:1px solid #1e293b">
       <div>
         <div style="font-weight:800;font-size:1.05rem;color:#fff">${name}</div>
-        <div style="color:#94a3b8;font-size:.78rem">${p.side||''} vs ${p.opp||''} · ${goal}</div>
+        <div style="color:#94a3b8;font-size:.78rem">${p.side||''} ${p.side==="AWAY"?"@":"vs"} ${p.opp||''} · ${goal}</div>
       </div>
       <button onclick="document.getElementById('runs-modal').style.display='none'" style="background:#1e293b;border:none;color:#cbd5e1;width:30px;height:30px;border-radius:8px;cursor:pointer;font-size:1rem">✕</button>
     </div>
@@ -8591,7 +8604,7 @@ function _nameReg(obj){ if(!obj) return ''; var k='nm'+(++window.__NK__); window
 function _nameSpan(obj,label){
   var k=_nameReg(obj);
   if(!k) return _esc(label);
-  return `<span onclick="event.stopPropagation();_playerForm('${k}')" style="cursor:pointer;text-decoration:underline;text-decoration-style:dotted;text-underline-offset:2px" title="Click for recent form">${_esc(label)}</span>`;
+  return `<span class="mpa-nm" onclick="event.stopPropagation();_playerForm('${k}')" style="cursor:pointer;font-weight:800" title="Click for recent form">${_esc(label)}</span>`;
 }
 function _playerForm(key){
   var p=(window.__NAME_REG__||{})[key]; if(!p) return;
@@ -9486,7 +9499,7 @@ function _openProjEdge(){
     var bb=_betBtn(p,item.cat,item.side,item.sk,item.sl,item.line,item.ods);
     return '<div onclick="event.stopPropagation()" style="border-bottom:1px solid #111c2e;background:'+(rowIdx%2?'#070e1b':'#050c18')+'">'
       +'<div style="display:grid;grid-template-columns:1fr 96px 56px 48px 62px;gap:0;padding:9px 14px;align-items:center">'
-      +'<div><div style="color:#e2e8f0;font-weight:800;font-size:.82rem;cursor:pointer;text-decoration:underline;text-decoration-color:#334155" onclick="event.stopPropagation();_projEdgeForm('+globalIdx+')">'+_esc(nm)+'</div>'
+      +'<div><div class="mpa-nm" style="color:#e2e8f0;font-weight:800;font-size:.82rem;cursor:pointer" onclick="event.stopPropagation();_projEdgeForm('+globalIdx+')">'+_esc(nm)+'</div>'
       +'<div style="color:#64748b;font-size:.66rem;margin-top:1px">'+_esc(item.cat)+'</div></div>'
       +'<div style="text-align:right;font-size:.76rem;font-weight:700;color:#93c5fd">'+_esc(pickLbl)+'</div>'
       +'<div style="text-align:right;font-size:.75rem;color:#e2e8f0;font-weight:700">'+projTxt+'<br><span style="font-size:.6rem;color:#475569;font-weight:400">vs '+lineTxt+'</span></div>'
@@ -9722,7 +9735,7 @@ function runPlayerSearch(raw){
     html+='<div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px">';
     html+='<div><span style="color:#fff;font-weight:700;font-size:1.05rem">'+_esc(p.full_name||p.name||'')+'</span>';
     html+=' <span style="color:'+color+';font-weight:700;margin-left:8px">'+h.bucket+((h.rank&&h.rank.charAt(0)==='#')?(' '+h.rank):'')+'</span></div>';
-    if(p.side) html+='<span class="badge '+(p.side==='HOME'?'badge-home':'badge-away')+'">'+p.side+' vs '+(p.opp||'')+'</span>';
+    if(p.side) html+='<span class="badge '+(p.side==='HOME'?'badge-home':'badge-away')+'">'+p.side+(p.side==="AWAY"?" @ ":" vs ")+(p.opp||'')+'</span>';
     html+='</div>';
 
     if(kind==='HITTER' || kind==='HITTER-DQ'){
@@ -9794,7 +9807,7 @@ function _lkCard(d, name){
   var html='<div style="background:#0f0f0f;border:1px solid #262626;border-left:4px solid '+color+';border-radius:10px;padding:14px 18px">';
   html+='<div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px">';
   html+='<span style="color:#fff;font-weight:700;font-size:1.05rem">'+_esc(d.full_name||name||'')+'</span>';
-  if(d.side) html+='<span class="badge '+(d.side==='HOME'?'badge-home':'badge-away')+'">'+d.side+' vs '+_esc(d.opp||'')+'</span>';
+  if(d.side) html+='<span class="badge '+(d.side==='HOME'?'badge-home':'badge-away')+'">'+d.side+(d.side==="AWAY"?" @ ":" vs ")+_esc(d.opp||'')+'</span>';
   html+='</div>';
   html+='<div style="color:'+color+';font-weight:700;font-size:1rem;margin-bottom:6px">'+_esc(d.headline||'')+'</div>';
   html+='<div style="color:#cbd5e1;font-size:.85rem">'+_esc(d.blurb||'')+'</div>';
@@ -9837,7 +9850,7 @@ async function _findMorePlayers(raw, shown, isEmpty){
       html+='<div style="background:#0f0f0f;border:1px solid #262626;border-left:4px solid #9ca3af;border-radius:10px;padding:14px 18px;margin-bottom:10px">';
       html+='<div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px">';
       html+='<span style="color:#fff;font-weight:700;font-size:1.05rem">'+_esc(p.full_name||'')+'</span>';
-      if(p.side) html+='<span class="badge '+(p.side==='HOME'?'badge-home':'badge-away')+'">'+p.side+' vs '+_esc(p.opp||'')+'</span>';
+      if(p.side) html+='<span class="badge '+(p.side==='HOME'?'badge-home':'badge-away')+'">'+p.side+(p.side==="AWAY"?" @ ":" vs ")+_esc(p.opp||'')+'</span>';
       html+='</div>';
       html+='<div style="color:#94a3b8;font-size:.82rem">Not in today&#8217;s ranked picks'+(p.pitcher?(' &#183; facing '+_esc(p.pitcher)):'')+'</div>';
       html+='<div onclick="_deepFromReg(&#39;'+rid+'&#39;)" style="margin-top:8px;color:#fbbf24;font-size:.8rem;font-weight:700;cursor:pointer">Tap for last 10 &amp; all stats &#8594;</div>';
@@ -9943,7 +9956,7 @@ function _deepCard(d){
       +'<div style="color:#475569;font-size:.56rem">'+t[3]+'</div>'
       +'</div>';
   }).join('');
-  var sideBadge=d.side?('<span class="badge '+(d.side==='HOME'?'badge-home':'badge-away')+'">'+d.side+' vs '+_esc(d.opp_abbr||d.opp||'')+'</span>'):'<span style="color:#64748b;font-size:.78rem">Not in a game today</span>';
+  var sideBadge=d.side?('<span class="badge '+(d.side==='HOME'?'badge-home':'badge-away')+'">'+d.side+(d.side==="AWAY"?" @ ":" vs ")+_esc(d.opp_abbr||d.opp||'')+'</span>'):'<span style="color:#64748b;font-size:.78rem">Not in a game today</span>';
   var tside=d.side||'', tdn=d.today_dn||'', tsg=d.today_series||'';
   var sp=d.splits||{};
   var hasSplit=(sp.home&&sp.home.ab)||(sp.away&&sp.away.ab)||(sp.day&&sp.day.ab)||(sp.night&&sp.night.ab);
@@ -10760,7 +10773,7 @@ function _rbiForm(key){
     <div style="display:flex;justify-content:space-between;align-items:center;padding:16px 18px;border-bottom:1px solid #1e293b">
       <div>
         <div style="font-weight:800;font-size:1.05rem;color:#fff">${name}</div>
-        <div style="color:#94a3b8;font-size:.78rem">${p.side||''} vs ${p.opp||''} · ${goal}</div>
+        <div style="color:#94a3b8;font-size:.78rem">${p.side||''} ${p.side==="AWAY"?"@":"vs"} ${p.opp||''} · ${goal}</div>
       </div>
       <button onclick="document.getElementById('rbi-modal').style.display='none'" style="background:#1e293b;border:none;color:#cbd5e1;width:30px;height:30px;border-radius:8px;cursor:pointer;font-size:1rem">✕</button>
     </div>
@@ -10863,7 +10876,7 @@ function _hrForm(key){
     <div style="display:flex;justify-content:space-between;align-items:center;padding:16px 18px;border-bottom:1px solid #1e293b">
       <div>
         <div style="font-weight:800;font-size:1.05rem;color:#fff">${name}</div>
-        <div style="color:#94a3b8;font-size:.78rem">${p.side||''} vs ${p.opp||''} · ${goal}</div>
+        <div style="color:#94a3b8;font-size:.78rem">${p.side||''} ${p.side==="AWAY"?"@":"vs"} ${p.opp||''} · ${goal}</div>
       </div>
       <button onclick="document.getElementById('hr-modal').style.display='none'" style="background:#1e293b;border:none;color:#cbd5e1;width:30px;height:30px;border-radius:8px;cursor:pointer;font-size:1rem">✕</button>
     </div>
@@ -11037,7 +11050,7 @@ function _batKForm(key){
     +'<div style="display:flex;justify-content:space-between;align-items:center;padding:14px 16px;border-bottom:1px solid #1e293b">'
       +'<div>'
         +'<div style="font-weight:800;font-size:1.05rem;color:#fff">'+_esc(name)+'</div>'
-        +'<div style="color:#94a3b8;font-size:.74rem;margin-top:2px">'+_esc(p.side||'')+' vs '+_esc(p.opp||'')+' \u00b7 '+_esc(goal)+'</div>'
+        +'<div style="color:#94a3b8;font-size:.74rem;margin-top:2px">'+_esc(p.side||'')+(p.side==="AWAY"?" @ ":" vs ")+_esc(p.opp||'')+' \u00b7 '+_esc(goal)+'</div>'
       +'</div>'
       +'<button onclick="document.getElementById(&#39;bat-k-modal&#39;).style.display=&#39;none&#39;" style="background:#1e293b;border:none;color:#cbd5e1;width:28px;height:28px;border-radius:8px;cursor:pointer;font-size:.9rem;flex-shrink:0">\u2715</button>'
     +'</div>'
@@ -11149,7 +11162,7 @@ function _walksForm(key){
     <div style="display:flex;justify-content:space-between;align-items:center;padding:16px 18px;border-bottom:1px solid #1e293b">
       <div>
         <div style="font-weight:800;font-size:1.05rem;color:#fff">${name}</div>
-        <div style="color:#94a3b8;font-size:.78rem">${p.side||''} vs ${p.opp||''} · ${goal}</div>
+        <div style="color:#94a3b8;font-size:.78rem">${p.side||''} ${p.side==="AWAY"?"@":"vs"} ${p.opp||''} · ${goal}</div>
       </div>
       <button onclick="document.getElementById('walks-modal').style.display='none'" style="background:#1e293b;border:none;color:#cbd5e1;width:30px;height:30px;border-radius:8px;cursor:pointer;font-size:1rem">✕</button>
     </div>
@@ -11282,7 +11295,7 @@ function _tbOverForm(key){
   ov.innerHTML='<div style="background:#0f172a;border:1px solid #1e293b;border-radius:16px;max-width:820px;width:100%;max-height:88vh;overflow:auto;box-shadow:0 20px 60px rgba(0,0,0,.5)">'
     +'<div style="display:flex;justify-content:space-between;align-items:center;padding:16px 18px;border-bottom:1px solid #1e293b">'
       +'<div><div style="font-weight:800;font-size:1.05rem;color:#fff">'+name+'</div>'
-      +'<div style="color:#94a3b8;font-size:.78rem">'+(p.side||'')+' vs '+(p.opp||'')+' \u00b7 Over 1.5 Total Bases</div></div>'
+      +'<div style="color:#94a3b8;font-size:.78rem">'+(p.side||'')+(p.side==="AWAY"?" @ ":" vs ")+(p.opp||'')+' \u00b7 Over 1.5 Total Bases</div></div>'
       +'<button onclick="document.getElementById(&#39;tb-over-modal&#39;).style.display=&#39;none&#39;" style="background:#1e293b;border:none;color:#cbd5e1;width:30px;height:30px;border-radius:8px;cursor:pointer;font-size:1rem">\u2715</button>'
     +'</div>'
     +'<div style="padding:16px 18px">'
@@ -11847,7 +11860,7 @@ function _hrrForm(key){
   ov.innerHTML='<div style="background:#0f172a;border:1px solid #1e293b;border-radius:16px;max-width:820px;width:100%;max-height:88vh;overflow:auto;box-shadow:0 20px 60px rgba(0,0,0,.5)">'
     +'<div style="display:flex;justify-content:space-between;align-items:center;padding:16px 18px;border-bottom:1px solid #1e293b">'
       +'<div><div style="font-weight:800;font-size:1.05rem;color:#fff">'+name+'</div>'
-      +'<div style="color:#94a3b8;font-size:.78rem">'+(p.side||'')+' vs '+(p.opp||'')+' \u00b7 '+(isUnder?'Under':'Over')+' '+line+' H+R+RBI</div></div>'
+      +'<div style="color:#94a3b8;font-size:.78rem">'+(p.side||'')+(p.side==="AWAY"?" @ ":" vs ")+(p.opp||'')+' \u00b7 '+(isUnder?'Under':'Over')+' '+line+' H+R+RBI</div></div>'
       +'<button onclick="document.getElementById(&#39;hrr-modal&#39;).style.display=&#39;none&#39;" style="background:#1e293b;border:none;color:#cbd5e1;width:30px;height:30px;border-radius:8px;cursor:pointer;font-size:1rem">\u2715</button>'
     +'</div>'
     +'<div style="padding:16px 18px">'
@@ -11886,7 +11899,7 @@ function _tbForm(key){
   ov.innerHTML='<div style="background:#0f172a;border:1px solid #1e293b;border-radius:16px;max-width:820px;width:100%;max-height:88vh;overflow:auto;box-shadow:0 20px 60px rgba(0,0,0,.5)">'
     +'<div style="display:flex;justify-content:space-between;align-items:center;padding:16px 18px;border-bottom:1px solid #1e293b">'
       +'<div><div style="font-weight:800;font-size:1.05rem;color:#fff">'+name+'</div>'
-      +'<div style="color:#94a3b8;font-size:.78rem">'+(p.side||'')+' vs '+(p.opp||'')+' \u00b7 Under 1.5 Total Bases</div></div>'
+      +'<div style="color:#94a3b8;font-size:.78rem">'+(p.side||'')+(p.side==="AWAY"?" @ ":" vs ")+(p.opp||'')+' \u00b7 Under 1.5 Total Bases</div></div>'
       +'<button onclick="document.getElementById(&#39;tb-modal&#39;).style.display=&#39;none&#39;" style="background:#1e293b;border:none;color:#cbd5e1;width:30px;height:30px;border-radius:8px;cursor:pointer;font-size:1rem">\u2715</button>'
     +'</div>'
     +'<div style="padding:14px 18px">'
@@ -20836,8 +20849,7 @@ _HTML = _mlb_html_body(_HTML, _R30_UI)
 _HTML = _mlb_html_body(_HTML, _RC_UI)
 _PLC_UI = r"""
 <style>
-.mpa-pl-btn{background:none;border:0;padding:0;margin:0;color:inherit;font:inherit;font-weight:inherit;cursor:pointer;text-align:left;text-decoration:underline dotted rgba(148,163,184,.7);text-underline-offset:3px}
-.mpa-pl-btn:hover{color:#38bdf8}
+.mpa-pl-btn{background:none;border:0;padding:0;margin:0;color:inherit;font:inherit;font-weight:800;cursor:pointer;text-align:left;text-decoration:none}
 #ladderOverlay,#nhlLadOv,#nflLadOv{z-index:10200!important}
 #mpaPlOv{position:fixed;inset:0;z-index:10210;background:rgba(0,0,0,.78);display:flex;align-items:center;justify-content:center;padding:16px}
 #mpaPlOv .box{background:#0b1220;border:1px solid #334155;border-radius:14px;max-width:400px;width:100%;color:#e2e8f0;font-family:'Source Sans Pro',system-ui,sans-serif;box-shadow:0 20px 60px rgba(0,0,0,.6)}
@@ -20933,8 +20945,10 @@ window.mpaPlOpen=function(i){
 };
 </script>
 <style>
-.mpa-pl-auto{display:inline;cursor:pointer;text-decoration:underline dotted rgba(148,163,184,.7);text-underline-offset:3px}
-.mpa-pl-auto:hover{color:#38bdf8}
+.mpa-pl-auto{display:inline;cursor:pointer;font-weight:800;text-decoration:none}
+.mpa-pl-btn::after,.mpa-pl-auto::after,.cp-nm-btn::after,.mpa-nm::after,.dhc-name::after{content:"›";display:inline-block;margin-left:5px;color:#c29530;font-weight:900;font-size:1.2em;line-height:1}
+.mpa-pl-btn:hover,.mpa-pl-auto:hover,.cp-nm-btn:hover,.mpa-nm:hover,.dhc-name:hover{color:#c29530!important}
+.mpa-nm .mpa-pl-auto::after,.mpa-nm .mpa-pl-btn::after,.dhc-name .mpa-pl-auto::after,.dhc-name .mpa-pl-btn::after{content:none}
 </style>
 <script>
 (function(){
@@ -21143,6 +21157,116 @@ schedule();
 </script>
 """
 _HTML = _mlb_html_body(_HTML, _PLC_UI)
+
+_MATCHUP_UI = r"""<script>
+// Today's games read the same everywhere: the visiting team shows "AWAY @ HOME",
+// the home team shows "HOME vs AWAY", and a game on its own shows "AWAY @ HOME".
+(function(){
+var pairs={},ids={},slate='',asked='',re=null,cache={},NAME='';
+function today(){try{return new Intl.DateTimeFormat('en-CA',{timeZone:'America/Toronto'}).format(new Date());}catch(e){return '';}}
+function picked(){var d=document.getElementById('date-picker');return (d&&d.value)||today();}
+function load(){
+  var d=picked();if(!d||d===asked)return;asked=d;
+  // games: [{away:[every way the team is written], home:[...]}]
+  var use=function(games){if(asked!==d)return;slate=d;pairs={};ids={};var names=[];
+    games.forEach(function(g,i){['away','home'].forEach(function(k){(g[k]||[]).forEach(function(n){
+      if(ids[n]===undefined){ids[n]=k+i;names.push(n);}});});pairs['away'+i]='home'+i;});
+    names.sort(function(a,b){return b.length-a.length;});
+    NAME=names.map(function(n){return n.replace(/[.*+?^${}()|[\]\\]/g,'\\$&');}).join('|');
+    re=NAME?new RegExp('(^|[^A-Za-z])('+NAME+')(\\s*)(vs\\.?|VS|Vs|at|@)(\\s+)('+NAME+')(?![A-Za-z])','g'):null;sweep(document.body);};
+  if(cache[d]){use(cache[d]);return;}
+  fetch('/api/mlb/slate-pairs?date='+encodeURIComponent(d)).then(function(r){return r.ok?r.json():null;})
+    .then(function(j){if(j&&j.games&&j.games.length){cache[d]=j.games;use(j.games);}else{asked='';}})
+    .catch(function(){asked='';});
+}
+var SKIP=/^(SCRIPT|STYLE|TEXTAREA|INPUT|NOSCRIPT)$/;
+function otherDay(el){
+  var row=el.closest&&el.closest('tr,li');var m=((row||el).textContent||'').match(/20\d\d-\d\d-\d\d/g);
+  return !!m&&m.indexOf(slate)<0;
+}
+function gameOnly(el,text){
+  var m=text.trim().match(new RegExp('^('+NAME+') (?:vs\\.?|@) ('+NAME+')$'));if(!m)return false;
+  var box=el.closest('button,option,label,[class*="head"],[class*="game-chip"]');
+  if(!box||box.textContent.trim()!==text.trim())return false;
+  return pairs[ids[m[2]]]===ids[m[1]];   // written home first
+}
+function fix(node){
+  if(!re||!node||node.nodeType!==3)return;
+  var el=node.parentNode;
+  for(var up=0;el&&el.nodeType===1&&up<3;up++,el=el.parentNode){
+    if(SKIP.test(el.tagName)||el===document.body)return;
+    var text=el.textContent;if(text.length>400)return;
+    var start=0,w=document.createTreeWalker(el,4),t;
+    while((t=w.nextNode())&&t!==node)start+=t.nodeValue.length;
+    var end=start+node.nodeValue.length,m,edits=[];re.lastIndex=0;
+    while((m=re.exec(text))){
+      var a=m[2],sep=m[4],b=m[6],at=m.index+m[1].length+a.length+m[3].length;
+      var want=pairs[ids[a]]===ids[b]?'@':(pairs[ids[b]]===ids[a]?'vs':null);
+      if(!want||sep===want||at<start||at+sep.length>end)continue;
+      edits.push([at-start,sep.length,want]);
+    }
+    if(edits.length){
+      if(otherDay(el))return;
+      var v=node.nodeValue;
+      for(var i=edits.length-1;i>=0;i--)v=v.slice(0,edits[i][0])+edits[i][2]+v.slice(edits[i][0]+edits[i][1]);
+      keep(el);node.nodeValue=v;text=el.textContent;
+    }
+    if(gameOnly(el,text)&&!otherDay(el)){
+      var g=text.trim().match(new RegExp('^('+NAME+') \\S+ ('+NAME+')$'));
+      keep(el);node.nodeValue=node.nodeValue.replace(text.trim(),g[2]+' @ '+g[1]);return;
+    }
+    if(edits.length)return;
+  }
+}
+// A dropdown option without a value uses its text as the value: keep the old one.
+function keep(el){var o=el.closest&&el.closest('option');if(o&&!o.hasAttribute('value'))o.setAttribute('value',o.textContent);}
+function sweep(root){
+  if(!re||!root)return;
+  if(root.nodeType===3){fix(root);return;}
+  if(root.nodeType!==1)return;
+  var w=document.createTreeWalker(root,4),list=[],t;while((t=w.nextNode()))list.push(t);
+  list.forEach(function(n){if(/vs|VS|Vs|at|@/.test(n.nodeValue))fix(n);});
+}
+new MutationObserver(function(ms){
+  ms.forEach(function(m){
+    if(m.type==='characterData')sweep(m.target);
+    else for(var i=0;i<m.addedNodes.length;i++)sweep(m.addedNodes[i]);
+  });
+}).observe(document.documentElement,{childList:true,subtree:true,characterData:true});
+load();setInterval(load,1500);
+})();
+</script>"""
+
+@app.get("/api/mlb/slate-pairs")
+async def mlb_slate_pairs(date: str = ""):
+    """Visiting and home team names for one slate (public schedule, display only)."""
+    day = str(date or "")[:10]
+    if len(day) != 10 or not day.replace("-", "").isdigit():
+        return {"games": []}
+    alias = {"AZ": ["ARI"], "CWS": ["CHW"], "WSH": ["WAS"], "ATH": ["OAK"]}
+    try:
+        import requests
+        r = await asyncio.to_thread(
+            requests.get, "https://statsapi.mlb.com/api/v1/schedule",
+            params={"sportId": 1, "date": day, "hydrate": "team"}, timeout=10)
+        days = r.json().get("dates") or []
+    except Exception:
+        days = []
+    games = []
+    for d in days:
+        for g in d.get("games") or []:
+            row = {}
+            for side in ("away", "home"):
+                t = ((g.get("teams") or {}).get(side) or {}).get("team") or {}
+                names = [t.get(k) for k in ("name", "teamName", "shortName", "abbreviation")]
+                names += alias.get(t.get("abbreviation"), [])
+                row[side] = list(dict.fromkeys(n for n in names if n))
+            if row["away"] and row["home"]:
+                games.append(row)
+    return {"games": games}
+
+
+_HTML = _mlb_html_body(_HTML, _MATCHUP_UI)
 
 _PLN_HEAD = r"""<script>
 (function(){
@@ -21564,7 +21688,7 @@ _CP_UI = r"""
 .cp-t th{color:#a78bfa;font-size:.64rem;text-transform:uppercase;letter-spacing:.06em}
 .cp-t td.r,.cp-t th.r{text-align:right;white-space:nowrap}
 .cp-nm{font-weight:800;color:#fff}
-.cp-nm-btn{background:none;border:0;padding:0;margin:0;color:#c4b5fd;font-weight:800;font-size:inherit;font-family:inherit;cursor:pointer;text-align:left;text-decoration:underline;text-decoration-color:rgba(196,181,253,.45);text-underline-offset:2px}
+.cp-nm-btn{background:none;border:0;padding:0;margin:0;color:#c4b5fd;font-weight:800;font-size:inherit;font-family:inherit;cursor:pointer;text-align:left;text-decoration:none}
 .cp-nm-btn:hover{color:#fff;text-decoration-color:#fff}
 .cp-sub{color:#94a3b8;font-size:.7rem}
 .cp-bd summary{cursor:pointer;color:#c4b5fd;font-weight:700;font-size:.74rem}
@@ -26912,7 +27036,6 @@ _MLB_DHC_UI = r"""
 .dhc-pill.hot{background:rgba(251,146,60,.18);color:#fdba74;border:1px solid rgba(251,146,60,.45)}
 .dhc-pill.cold{background:rgba(56,189,248,.18);color:#7dd3fc;border:1px solid rgba(56,189,248,.45)}
 .dhc-name{font-size:1.05rem;font-weight:900;color:#f8fafc;cursor:pointer}
-.dhc-name:hover{color:#38bdf8;text-decoration:underline}
 .dhc-meta{font-size:.74rem;color:#94a3b8;margin-top:2px}
 .dhc-pickrow{display:flex;align-items:center;justify-content:space-between;gap:8px;margin:10px 0;padding:9px 11px;border-radius:10px;background:rgba(15,23,42,.85);border:1px solid #1e293b}
 .dhc-pick{font-size:.9rem;font-weight:900;color:#fff}
