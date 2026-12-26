@@ -575,6 +575,7 @@ async def start_run(request: Request, date_str: str, force: bool = False, token:
             _save_sb_picks(date_str, _snap)
             try:
                 if date_str == _t3_today():
+                    _t3_run_save()
                     _t3_capture_bg()
             except Exception as _t3e:
                 print(f"[t3] capture not scheduled: {_t3e}")
@@ -17037,6 +17038,7 @@ def _auto_run_pipeline(date_str: str, label: str):
         _save_sb_picks(date_str, _snap)
         try:
             if date_str == _t3_today():
+                _t3_run_save()
                 _t3_capture_bg()
         except Exception as _t3e:
             print(f"[t3] capture not scheduled: {_t3e}")
@@ -24307,7 +24309,8 @@ def _dmp_build(mode: str = "1", capture: bool = True) -> dict:
             total_slots += 1
             tid = f"dmp|{mode}|{item['name']}|{sz}"
             prev = saved_by_id.get(tid)
-            if prev and _t3_hold((prev.get("legs") or []), now_utc):
+            if prev and (_t3_hold((prev.get("legs") or []), now_utc)
+                         or any(l.get("started") for l in elig[start_i:start_i + sz])):
                 # Keep pregame locked ticket once any leg starts (dedupe identical leg sets across branches)
                 _lsig = tuple(sorted(str(l.get("gk") or "").lower() for l in (prev.get("legs") or [])))
                 if _lsig in used_ticket_sigs:
@@ -24378,7 +24381,16 @@ def _dmp_build(mode: str = "1", capture: bool = True) -> dict:
     # Tickets already saved today stay on screen even if today's plan has since changed.
     listed = {t.get("tid") for s in sections for it in s["items"] for t in it["tickets"] if t.get("saved")}
     for tid, prev in saved_by_id.items():
-        if tid in listed or not _t3_hold(prev.get("legs"), now_utc):
+        refreshing = getattr(_T3_RUN, "on", False)
+        if tid in listed:
+            continue
+        if refreshing:
+            # A new run replaces old tickets; keep one only if the run built nothing there.
+            sec_now = sec_map.get(prev.get("sec") or "Saved today") or {"items": []}
+            if any(t.get("ready") and t.get("legs_n") == prev.get("legs_n")
+                   for it in sec_now["items"] for t in it["tickets"]):
+                continue
+        elif not _t3_hold(prev.get("legs"), now_utc):
             continue
         title = prev.get("sec") or "Saved today"
         sec_obj = sec_map.get(title)
@@ -25165,6 +25177,74 @@ def _slg_biggest_gaps(tb: dict, day_quotes: dict) -> list:
     return gaps[:30]
 
 
+# Every run saves every ticket screen; the latest run wins for games not started.
+_T3_RUN = __import__("threading").local()
+_T3_RUN_STATE = {"running": False, "last": 0.0}
+_T3_RUN_LOCK = __import__("threading").Lock()
+
+
+def _t3_run_jobs() -> list:
+    jobs = [("t3", lambda kw=kw: _t3_build(**kw)) for kw in ({"capture": True}, {"capture": True, "full": True},
+        {"capture": True, "start_rank": 2}, {"capture": True, "mix": True}, {"capture": True, "win": True},
+        {"capture": True, "full": True, "win": True}, {"capture": True, "win": True, "start_rank": 2},
+        {"capture": True, "win": True, "mix": True})]
+    for md in ("top", "top2", "mix"):
+        jobs += [("bank", lambda md=md: _bp_build(capture=True, mode=md)),
+                 ("dow", lambda md=md: _dw_build(capture=True, mode=md)),
+                 ("singles", lambda md=md: _dws_build(capture=True, mode=md)),
+                 ("parlays", lambda md=md: _tpp_build(capture=True, mode=md))]
+    jobs += [("only1", lambda m=m: _o1_build(m, True)) for m in ("top", "top2")]
+    jobs += [("bank test", lambda: _nbtp_build(capture=True))]
+    jobs += [("fade", lambda: _ea_build_fade(True)), ("stacks", lambda: _ea_build_stacks(True)),
+             ("rest", lambda: _ea_build_rest_alt(True))]
+    jobs += [("dmp", lambda m=m: _dmp_build(m, True)) for m in ("1", "2")]
+    jobs += [("gaps", lambda a=a, b=b: _slg_build(a, b, True, True)) for a in ("dow", "all") for b in ("roi", "win")]
+    jobs += [("consensus", lambda: _cp_today(capture=True))]
+    return jobs
+
+
+def _t3_run_save():
+    """Call after a picks run. Waits for the run's saves to finish, then saves
+    all categories. A newer run that arrives meanwhile is saved again."""
+    import threading as _th, time as _tm
+    with _T3_RUN_LOCK:
+        _T3_RUN_STATE["last"] = _tm.time()
+        if _T3_RUN_STATE["running"]:
+            return
+        _T3_RUN_STATE["running"] = True
+
+    def _go():
+        _T3_RUN.on = True
+        try:
+            while True:
+                while _tm.time() - _T3_RUN_STATE["last"] < 90:
+                    _tm.sleep(5)
+                began = _tm.time()
+                try:
+                    _t3_history(force=True)
+                except Exception as exc:
+                    print(f"[run-save] ranking refresh failed: {exc}")
+                for name in ("_DW_CACHE", "_SLG_CACHE"):
+                    getattr(globals().get(name), "clear", lambda: None)()
+                jobs, failed = _t3_run_jobs(), 0
+                for label, job in jobs:
+                    try:
+                        job()
+                    except Exception as exc:
+                        failed += 1
+                        print(f"[run-save] {label} failed: {exc!r}")
+                print(f"[run-save] saved {len(jobs) - failed} of {len(jobs)} ticket screens")
+                with _T3_RUN_LOCK:
+                    if _T3_RUN_STATE["last"] <= began:
+                        _T3_RUN_STATE["running"] = False
+                        return
+        except BaseException:
+            _T3_RUN_STATE["running"] = False
+            raise
+
+    _th.Thread(target=_go, daemon=True, name="run-save").start()
+
+
 def _t3_hold(legs, now_utc) -> bool:
     """A ticket saved for the day stays. It is only rebuilt when a player is
     ruled out before the game starts."""
@@ -25173,6 +25253,9 @@ def _t3_hold(legs, now_utc) -> bool:
         return False
     if any(_t3_started(l, now_utc) for l in legs):
         return True
+    # Saving a new run: unstarted tickets are replaced by the latest picks.
+    if getattr(_T3_RUN, "on", False) and all(l.get("start") or l.get("tipoff") for l in legs):
+        return False
     try:
         today = _t3_today()
         pass
@@ -25218,7 +25301,11 @@ def _slg_keep_day(today, snap_cat, groups, top_by_size, now_utc, capture, meta) 
         sigs = {sig(t) for t in held}
         cats = {cat(t) for t in held}
         ranks = {int(t.get("rank") or 0) for t in held}
+        spare = [t for t in old if getattr(_T3_RUN, "on", False) and t not in held
+                 and int(t.get("size") or len(t.get("legs") or [])) == sz]
         for t in g["tickets"]:
+            if spare and any(_t3_started(l, now_utc) for l in t.get("legs") or []):
+                continue
             if len(shown) >= 3:
                 break
             if sig(t) in sigs or cat(t) in cats:
@@ -25228,6 +25315,15 @@ def _slg_keep_day(today, snap_cat, groups, top_by_size, now_utc, capture, meta) 
             shown.append(t)
             if not any(_t3_started(l, now_utc) for l in t.get("legs") or []):
                 saving.append(t)
+        for t in spare:
+            if len(shown) >= 3:
+                break
+            if sig(t) in {sig(x) for x in shown} or cat(t) in {cat(x) for x in shown}:
+                continue
+            t = dict(t, rank=next(n for n in (1, 2, 3) if n not in {int(x.get("rank") or 0) for x in shown}))
+            shown.append(dict({"cat_wins": 0, "cat_losses": 0, "cat_win_pct": 0, "cat_roi": 0,
+                               "side": "", "comparisons": []}, **t))
+            saving.append(t)
         g["tickets"] = sorted(shown, key=lambda t: int(t.get("rank") or 9))
         merged.extend(saving)
     if not capture or not merged:
