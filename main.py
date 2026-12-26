@@ -24879,8 +24879,10 @@ def _slg_top3_cats(scope: str, today_str: str, sort_by: str = "roi") -> dict:
     boards = _r30_idx_boards(idx, month="", dow=dow_code, slate="")
     min_n = 3 if scope == "dow" else _T3_MIN_PARLAYS
     out = {}
+    fallback, all_time = [], None
     for sz in (1, 2, 3, 4, 5):
         ranked = []
+        enough = False
         for key, days in boards.items():
             # Keep pure straight boards (already single-side keys in Top 30)
             w = l = 0
@@ -24900,6 +24902,7 @@ def _slg_top3_cats(scope: str, today_str: str, sort_by: str = "roi") -> dict:
             dec = w + l
             if dec < min_n:
                 continue
+            enough = True
             roi = round(net / (dec * _T3_STAKE) * 100.0, 1)
             wp = round(w / dec * 100.0, 1)
             if roi <= 0:
@@ -24917,6 +24920,13 @@ def _slg_top3_cats(scope: str, today_str: str, sort_by: str = "roi") -> dict:
         else:
             ranked.sort(key=lambda x: (-x["roi"], -x["win_pct"], -x["wins"], x["cat"]))
         out[sz] = ranked[:20]  # keep top 20 candidates so deduping mirror categories still fills top 3
+        # A weekday without enough history uses the all-time ranking for that size.
+        if scope == "dow" and not enough:
+            if all_time is None:
+                all_time = _slg_top3_cats("all", today_str, sort_by)
+            out[sz] = all_time.get(sz) or []
+            fallback.append(sz)
+    out["fallback"] = fallback
     return out
 
 
@@ -25176,7 +25186,7 @@ def _slg_build(scope: str = "dow", sort_by: str = "roi", capture: bool = True, r
                     "comb_odds_str": ev["comb_odds_str"], "dec_mult": ev["dec_mult"],
                     "legs": ev["legs"],
                 })
-        groups.append({"size": sz, "label": "Singles" if sz == 1 else f"{sz}-Leg Parlays", "tickets": tickets})
+        groups.append({"size": sz, "label": "Singles" if sz == 1 else f"{sz}-Leg Parlays", "tickets": tickets, "all_time": sz in (top_by_size.get("fallback") or [])})
 
     biggest = _slg_biggest_gaps(tb, day_quotes)
 
@@ -25632,6 +25642,7 @@ _SLG_UI = """
       if(S.size&&g.size!==S.size)return;
       var _ts=window.MPA_BANK.filterTickets(g.tickets||[]);
       h+='<div class="slg-sec"><div class="slg-sec-h"><b style="font-size:.95rem;color:#f8fafc">'+esc(g.label)+' &mdash; Top '+esc(_ts.length)+'</b></div>';
+      if(g.all_time)h+='<div style="color:#ffffff;font-size:.8rem;padding:2px 0 6px">Not enough '+esc(d.dow)+' history yet &mdash; ranked on all-time results.</div>';
       if(!_ts.length){
         var _em=(window.MPA_BANK.sweetSpot()&&(g.tickets||[]).length)?('No '+esc(g.label)+' tickets have all legs priced -150 to +120 today.'):('No qualifying '+esc(g.label)+' with full Canadian book coverage today.');
         h+='<div style="color:#64748b;font-size:.8rem;padding:8px 0">'+_em+'</div></div>';
