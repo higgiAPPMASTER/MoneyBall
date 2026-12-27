@@ -1850,12 +1850,24 @@ def _is_hr_cat(cat) -> bool:
     surface only in the separate HR Tracker tab."""
     return cat == "HR" or cat == "HR (OVF)"
 
+def _sb_get_all(table, params, page=1000):
+    """Every matching row. One read stops at 1,000 rows, so page through them."""
+    rows = []
+    while True:
+        chunk = _sb_get(table, {**params, "offset": len(rows), "limit": page}, timeout=30)
+        if chunk is None:
+            return None
+        rows += chunk
+        if len(chunk) < page:
+            return rows
+
 def _load_ledger() -> dict:
     if _SB_URL and _SB_KEY:
-        rows = _sb_get("mpa_track_ledger", {
+        rows = _sb_get_all("mpa_track_ledger", {
             "app": "eq.mlb", "category": "not.eq.__detail__",
             "locked": "eq.true",
             "select": "date,category,side,wins,losses",
+            "order": "date,category,side",
         })
         if rows is not None:
             led: dict = {}
@@ -1879,7 +1891,9 @@ def _save_ledger(led: dict):
                     rows.append({"app": "mlb", "date": date_str, "category": cat,
                                  "side": side, "wins": wl[0], "losses": wl[1],
                                  "locked": True, "locked_at": now})
-        _sb_upsert("mpa_track_ledger", rows, on_conflict="app,date,category,side")
+        for i in range(0, len(rows), 1000):
+            _sb_upsert("mpa_track_ledger", rows[i:i + 1000],
+                       on_conflict="app,date,category,side", timeout=30)
         return
     try:
         tmp = f"{_TRACK_LEDGER_PATH}.{os.getpid()}.tmp"
