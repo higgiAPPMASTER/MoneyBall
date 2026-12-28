@@ -7971,7 +7971,7 @@ function _pkForm(key){
   var vlog=p.vs_opp_log||[];
   var usingVs=vlog.length>0;
   var log=usingVs?vlog:(p.recent_k_log||[]);
-  var rows=log.length?log.map(function(g){
+  var rows=log.length?log.slice().reverse().map(function(g){
     var kv=(g.k!=null?g.k:g.v);
     var over=line!=null&&kv>line;
     var clr=line!=null?(over?'#63cab7':'#ff8a65'):'#e2e8f0';
@@ -7989,7 +7989,7 @@ function _pkForm(key){
   // Recent form (last N any-opp starts) — always shown as its own section when we
   // also have a vs-opp table above (so user sees dated K's like 5, 7, 12).
   var rlog=p.recent_k_log||[];
-  var recentRows=rlog.length?rlog.map(function(g){
+  var recentRows=rlog.length?rlog.slice().reverse().map(function(g){
     var kv=(g.k!=null?g.k:g.v);
     var over=line!=null&&kv>line;
     var clr=line!=null?(over?'#63cab7':'#ff8a65'):'#e2e8f0';
@@ -8223,7 +8223,7 @@ function _ppForm(key){
   var vlog=p.vs_opp_log||[]; var usingVs=vlog.length>0;
   var log=usingVs?vlog:(p.recent_log||[]);
   function valColor(v){ return (line!=null&&v!=null)?(v>line?'#63cab7':'#ff8a65'):'#e2e8f0'; }
-  var rows=log.length?log.map(function(g){
+  var rows=log.length?log.slice().reverse().map(function(g){
     var v=g.v; var clr=valColor(v);
     var oppCell=usingVs?'':'<td style="padding:6px 10px;color:#cbd5e1;font-size:.8rem">'+(g.opp?('vs '+g.opp):'')+'</td>';
     return '<tr>'
@@ -8234,7 +8234,7 @@ function _ppForm(key){
     +'</tr>';
   }).join(''):'<tr><td colspan="4" style="padding:14px;color:#64748b;text-align:center">No starts on record</td></tr>';
   var rlog=p.recent_log||[];
-  var recentRows=rlog.length?rlog.map(function(g){
+  var recentRows=rlog.length?rlog.slice().reverse().map(function(g){
     var v=g.v; var clr=valColor(v);
     return '<tr>'
       +'<td style="padding:6px 10px;color:#94a3b8;font-family:monospace">'+(g.d||'\u2014')+'</td>'
@@ -8447,7 +8447,7 @@ function _oppPitBlock(p, market, statLabel, unit){
   if(o){
     var line=o.line;
     var log=(o.recent_log||[]).slice(0,5);
-    var rows=log.length?log.map(function(g){
+    var rows=log.length?log.slice().reverse().map(function(g){
       var v=g.v;
       var clr=(line!=null&&v!=null)?(v>line?'#63cab7':'#ff8a65'):'#e2e8f0';
       var oppTxt=g.opp?('vs '+g.opp):'';
@@ -8524,7 +8524,7 @@ function _hitForm(key){
   var log=p.recent_hit_log||[];
   var isUnder=(p.under_score!=null);
   var goal=isUnder?'Under 1.5 hits':'To record a hit';
-  var rows=log.length?log.map(function(g){
+  var rows=log.length?log.slice().reverse().map(function(g){
     var good=isUnder?(g.h<=1):(g.h>=1);
     var clr=good?'#63cab7':'#ff8a65';
     var oppTxt=g.opp?((g.ha==='H'?'vs ':'@ ')+g.opp):'';
@@ -8572,7 +8572,7 @@ function _runsForm(key){
   var log=p.recent_runs_log||[];
   var isOver=(p.pick==='OVER');
   var goal=isOver?'Over 0.5 runs (score a run)':'Under 0.5 runs (no run)';
-  var rows=log.length?log.map(function(g){
+  var rows=log.length?log.slice().reverse().map(function(g){
     var scored=g.r>=1;
     var good=isOver?scored:!scored;
     var clr=good?'#63cab7':'#ff8a65';
@@ -9938,7 +9938,7 @@ function _deepCard(d){
   if(!n){ vcol='#64748b'; vtxt='NO RECENT GAMES'; }
   var careerLine=(d.s1_ba!=null&&d.s1_ab)?(_fmtBA(d.s1_ba)+' career vs '+_esc(d.pitcher||'pitcher')+' ('+d.s1_ab+' AB)'):(d.pitcher?('no career AB vs '+_esc(d.pitcher)):'');
   var hot5=0; games.slice(0,5).forEach(function(g){ hot5+=g.hr||0; });
-  var rows=n?games.map(function(g){
+  var rows=n?games.slice().reverse().map(function(g){
     var opp=(g.home?'vs ':'@ ')+_esc(g.opp||'');
     var hc=g.h>=2?'#63cab7':(g.h>=1?'#e2e8f0':'#64748b');
     var hrc=g.hr>=1?'#fbbf24':'#64748b';
@@ -10769,7 +10769,7 @@ function _rbiForm(key){
   var log=p.recent_rbi_log||[];
   var isOver=(p.pick==='OVER');
   var goal=isOver?'Over 0.5 RBI (drive in a run)':'Under 0.5 RBI (no RBI)';
-  var rows=log.length?log.map(function(g){
+  var rows=log.length?log.slice().reverse().map(function(g){
     var hit=g.rbi>=1;
     var good=isOver?hit:!hit;
     var clr=good?'#63cab7':'#ff8a65';
@@ -10872,7 +10872,7 @@ function _hrForm(key){
   var log=p.recent_hr_log||[];
   var isOver=(p.pick==='OVER');
   var goal=isOver?'Over 0.5 HR (go deep)':'Under 0.5 HR (no homer)';
-  var rows=log.length?log.map(function(g){
+  var rows=log.length?log.slice().reverse().map(function(g){
     var hit=g.hr>=1;
     var good=isOver?hit:!hit;
     var clr=good?'#63cab7':'#ff8a65';
@@ -10965,7 +10965,7 @@ function _batKForm(key){
   // RIGHT: Last 10 batter K game log
   var log=p.recent_bk_log||[];
   var ssIn=_ssInner(p);
-  var gameRows=log.length?log.map(function(g){
+  var gameRows=log.length?log.slice().reverse().map(function(g){
     var struck=g.k>=1;
     var good=isOver?struck:!struck;
     var kClr=good?'#63cab7':'#ff8a65';
@@ -11039,7 +11039,7 @@ function _batKForm(key){
       var kPkClr=kPick==='OVER'?'#63cab7':(kPick==='UNDER'?'#ff8a65':'#64748b');
       var era=kObj.era!=null?' \u00b7 '+kObj.era+' ERA':'';
       var kLog=(kObj.recent_log||[]).slice(0,5);
-      var chips=kLog.length?kLog.map(function(g){
+      var chips=kLog.length?kLog.slice().reverse().map(function(g){
         var v=g.v!=null?g.v:g.k;
         var hit=kLine!=null&&v!=null&&v>kLine;
         var cc=hit?'#63cab7':'#ff8a65';
@@ -11158,7 +11158,7 @@ function _walksForm(key){
   var log=p.recent_walks_log||[];
   var isOver=(p.pick==='OVER');
   var goal=isOver?'Over 0.5 Walks (draw a walk)':'Under 0.5 Walks (no walk)';
-  var rows=log.length?log.map(function(g){
+  var rows=log.length?log.slice().reverse().map(function(g){
     var hit=g.bb>=1;
     var good=isOver?hit:!hit;
     var clr=good?'#63cab7':'#ff8a65';
@@ -11294,7 +11294,7 @@ function _tbOverForm(key){
     document.body.appendChild(ov);
   }
   var log=p.recent_tb_log||[];
-  var rows=log.length?log.map(function(g){
+  var rows=log.length?log.slice().reverse().map(function(g){
     var good=(g.tb>=2);
     var clr=good?'#4ade80':'#ff8a65';
     var oppTxt=g.opp?((g.ha==='H'?'vs ':'@ ')+g.opp):'';
@@ -11898,7 +11898,7 @@ function _tbForm(key){
     document.body.appendChild(ov);
   }
   var log=p.recent_tb_log||[];
-  var rows=log.length?log.map(function(g){
+  var rows=log.length?log.slice().reverse().map(function(g){
     var good=(g.tb<2);
     var clr=good?'#63cab7':'#ff8a65';
     var oppTxt=g.opp?((g.ha==='H'?'vs ':'@ ')+g.opp):'';
