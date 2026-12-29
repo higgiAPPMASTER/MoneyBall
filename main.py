@@ -5161,10 +5161,10 @@ _HTML = """
           <button class="mlb-coach-preset preset-blue" onclick="askMlbCoachPreset('What are the Best Alt-Line Pitcher Edge Plays? — Top 10')">Best Alt-Line Pitcher Edge · Top 10</button>
           <button class="mlb-coach-preset" onclick="askMlbCoachPreset('What are the Top 3 hitter plays today?')">Top 3 Hitter Plays</button>
           <button class="mlb-coach-preset" onclick="askMlbCoachPreset('What are the Top 3 pitcher plays today?')">Top 3 Pitcher Plays</button>
-          <button type="button" class="mlb-coach-preset preset-amber" onclick="openWarriors('HOME_OVER')">&#9876;&#65039; Warriors · Home Overs</button>
-          <button type="button" class="mlb-coach-preset preset-amber" onclick="openWarriors('HOME_UNDER')">&#9876;&#65039; Warriors · Home Unders</button>
-          <button type="button" class="mlb-coach-preset preset-amber" onclick="openWarriors('AWAY_OVER')">&#9876;&#65039; Warriors · Away Overs</button>
-          <button type="button" class="mlb-coach-preset preset-amber" onclick="openWarriors('AWAY_UNDER')">&#9876;&#65039; Warriors · Away Unders</button>
+          <button type="button" class="mlb-coach-preset preset-amber" onclick="openWarriors('HOME_OVER')">&#9876;&#65039; Home Warriors</button>
+          <button type="button" class="mlb-coach-preset preset-amber" onclick="openWarriors('HOME_UNDER')">&#9876;&#65039; Home Duds</button>
+          <button type="button" class="mlb-coach-preset preset-amber" onclick="openWarriors('AWAY_OVER')">&#9876;&#65039; Away Warriors</button>
+          <button type="button" class="mlb-coach-preset preset-amber" onclick="openWarriors('AWAY_UNDER')">&#9876;&#65039; Missing Home Duds</button>
           <button type="button" class="mlb-coach-preset preset-amber" onclick="openConsensus()">&#129309; Consensus Plays</button>
           <button type="button" class="mlb-coach-preset preset-amber" onclick="openEdgeAngle('fade','Fade the Public')">&#128293; Fade the Public · Traps</button>
           <button type="button" class="mlb-coach-preset preset-amber" onclick="openEdgeAngle('stacks','Correlated Stacks (2-Leg Same-Team)')">&#128279; Correlated Stacks · 2-Leg</button>
@@ -19659,8 +19659,9 @@ def _x_boards(base: dict, only: str = "") -> dict:
                 plays = sorted((r.get("detail") or {}).get("plays") or [], key=lambda p: -p["score"])
                 rows = [dict(p, tipoff=p.get("start")) for p in plays]
                 if cat == _WR_CAT:
-                    for venue, label in (("Home", "Home Warriors"), ("Away", "Road Warriors")):
-                        add(label, day, [p for p in rows if p.get("venue") == venue])
+                    for venue, side, label in (("Home", "OVER", "Home Warriors"), ("Away", "OVER", "Away Warriors"),
+                                               ("Home", "UNDER", "Home Duds"), ("Away", "UNDER", "Missing Home Duds")):
+                        add(label, day, [p for p in rows if p.get("venue") == venue and p.get("side") == side])
                 else:
                     add(name, day, rows)
 
@@ -25490,7 +25491,7 @@ def _wr_build(batch: dict) -> None:
         if mine is None or len(sides) != 2:
             return []
         venue, other = ("Away", "Home")[mine], sides[1 - mine]
-        where = "home" if venue == "Home" else "road"
+        where = "home" if venue == "Home" else "away"
         warriors, streaks = [], []
         for key, line, side, price, book in quotes:
             common = {"name": name, "key": key, "market": _BM_MARKETS[key], "side": side, "line": line,
@@ -25510,7 +25511,7 @@ def _wr_build(batch: dict) -> None:
                 n = len(versus)
                 score = round(n + min(_bm_dec(price), 10) / 100, 4)
                 streaks.append(dict(common, score=score, board="Streak vs Opponent",
-                                    tag=f"Hit this in all {n} games vs {other} on the {where if where == 'road' else 'home'} side",
+                                    tag=f"Hit this in all {n} games vs {other} on the {where} side",
                                     stats=[[f"{where.title()} vs {other}", f"{n}/{n}"]]))
         out = []
         for cat, found in ((_WR_CAT, warriors), (_ST_CAT, streaks)):
@@ -25568,8 +25569,8 @@ def _wr_today(cat: str = "") -> dict:
     return {"date": today, "stake": _T3_STAKE, "tickets": tickets,
             "desc": ("Perfect against today's opponent at today's venue (home or road), 2 or more games, "
                      "priced -1000 or longer. Read from the automatic price checks and locked at game time."
-                     if cat == _ST_CAT else "") or ("Home and Road Warriors: hit the line in at least 8 of their last 10 home games (when "
-                     "playing at home) or road games (when away), priced -150 to +400. Best price for the hit "
+                     if cat == _ST_CAT else "") or ("Warriors (Overs) and Duds (Unders): hit the line in at least 8 of their last 10 home games (when "
+                     "playing at home) or away games (when away), priced -150 to +400. Best price for the hit "
                      "rate first. Read from the automatic price checks before each game and locked at game time."
                      + (" Still checking players now; reopen in a minute." if _WR_STATE["running"] else ""))}
 
@@ -25621,7 +25622,10 @@ def _wr_view(out: dict, side: str = "") -> dict:
         for t in tickets:
             if t["legs"][0]["side"] in sides:
                 groups.setdefault((t["legs"][0]["side"] != "OVER", t["board"]), []).append(t)
-        return [t for k in sorted(groups) for t in sorted(groups[k], key=lambda t: -t["score"])[:10]]
+        names = {("Home Warrior", "OVER"): "Home Warrior", ("Road Warrior", "OVER"): "Away Warrior",
+                 ("Home Warrior", "UNDER"): "Home Dud", ("Road Warrior", "UNDER"): "Missing Home Dud"}
+        return [dict(t, board=names.get((t["board"], t["legs"][0]["side"]), t["board"]))
+                for k in sorted(groups) for t in sorted(groups[k], key=lambda t: -t["score"])[:10]]
     out = dict(out)
     if "tickets" in out:
         by_day = {}
@@ -25721,10 +25725,10 @@ _EA_UI = r"""
         <button type="button" class="ea-tab on" id="eaSideAll" onclick="eaSides('')">All</button>
         <button type="button" class="ea-tab" id="eaSideOVER" onclick="eaSides('OVER')">Top 10 Overs</button>
         <button type="button" class="ea-tab" id="eaSideUNDER" onclick="eaSides('UNDER')">Top 10 Unders</button>
-        <button type="button" class="ea-tab" id="eaSideHOME_OVER" style="display:none" onclick="eaSides('HOME_OVER')">Home Overs</button>
-        <button type="button" class="ea-tab" id="eaSideHOME_UNDER" style="display:none" onclick="eaSides('HOME_UNDER')">Home Unders</button>
-        <button type="button" class="ea-tab" id="eaSideAWAY_OVER" style="display:none" onclick="eaSides('AWAY_OVER')">Away Overs</button>
-        <button type="button" class="ea-tab" id="eaSideAWAY_UNDER" style="display:none" onclick="eaSides('AWAY_UNDER')">Away Unders</button>
+        <button type="button" class="ea-tab" id="eaSideHOME_OVER" style="display:none" onclick="eaSides('HOME_OVER')">Home Warriors</button>
+        <button type="button" class="ea-tab" id="eaSideHOME_UNDER" style="display:none" onclick="eaSides('HOME_UNDER')">Home Duds</button>
+        <button type="button" class="ea-tab" id="eaSideAWAY_OVER" style="display:none" onclick="eaSides('AWAY_OVER')">Away Warriors</button>
+        <button type="button" class="ea-tab" id="eaSideAWAY_UNDER" style="display:none" onclick="eaSides('AWAY_UNDER')">Missing Home Duds</button>
       </div>
     </div>
     <div class="ea-body" id="eaBody"></div>
@@ -25766,8 +25770,8 @@ function legsTbl(legs,graded){
 }
 var WG='',WN=0;
 function wHead(t,day){
-  if(!/Warrior$/.test(t.board||''))return '';
-  var g=t.board+'s &middot; '+(String(((t.legs||[])[0]||{}).side).toUpperCase()==='OVER'?'Overs':'Unders');
+  if(!/(Warrior|Dud)$/.test(t.board||''))return '';
+  var g=t.board+'s &middot; '+(/Dud$/.test(t.board)?'Unders':'Overs');
   if(day+'|'+g===WG){WN++;return '';}
   WG=day+'|'+g;WN=1;
   return '<div style="font-weight:900;font-size:1rem;color:#fff;margin:14px 0 6px">'+g+'</div>';
@@ -25785,7 +25789,7 @@ function paint(){
     tks.forEach(function(t,i){
       var pay=st*((Number(t.dec)||1)-1);
       h+=wHead(t,'');
-      h+='<div class="ea-card"><div class="ea-hdr"><b>#'+(/Warrior$/.test(t.board||'')?WN:i+1)+' '+esc(t.board||t.section||'Play')+(t.locked?' <span style="color:#fbbf24;font-size:.72rem">LOCKED</span>':'')+'</b>'
+      h+='<div class="ea-card"><div class="ea-hdr"><b>#'+(/(Warrior|Dud)$/.test(t.board||'')?WN:i+1)+' '+esc(t.board||t.section||'Play')+(t.locked?' <span style="color:#fbbf24;font-size:.72rem">LOCKED</span>':'')+'</b>'
         +'<span style="font-size:.8rem;color:#cbd5e1">Odds <b>'+esc(odds(t.parlay_odds))+'</b> &middot; Bet '+money(st)+' &middot; Pays '+money(pay)+'</span></div>'
         +(t.tag?'<div class="ea-tag" style="margin-bottom:6px">'+esc(t.tag)+'</div>':'')
         +legsTbl(t.legs,false)+'</div>';
