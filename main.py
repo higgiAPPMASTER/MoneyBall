@@ -5138,7 +5138,7 @@ _HTML = """
       </div>
 
       <div class="mlb-ec-tabs" role="tablist" aria-label="Edge Coach Categories">
-        <button type="button" class="mlb-ec-tab on" data-ec="edge" onclick="_mlbEcTab('edge')">&#11088; Edge Picks <span class="cnt">18</span></button>
+        <button type="button" class="mlb-ec-tab on" data-ec="edge" onclick="_mlbEcTab('edge')">&#11088; Edge Picks <span class="cnt">14</span></button>
         <button type="button" class="mlb-ec-tab" data-ec="hitters" onclick="_mlbEcTab('hitters')">&#9918; Hitters <span class="cnt">7</span></button>
         <button type="button" class="mlb-ec-tab" data-ec="pitchers" onclick="_mlbEcTab('pitchers')">&#128293; Pitchers <span class="cnt">6</span></button>
         <button type="button" class="mlb-ec-tab" data-ec="specials" onclick="_mlbEcTab('specials')">&#127919; Matchups &amp; Hot / Cold <span class="cnt">6</span></button>
@@ -5161,10 +5161,6 @@ _HTML = """
           <button class="mlb-coach-preset preset-blue" onclick="askMlbCoachPreset('What are the Best Alt-Line Pitcher Edge Plays? — Top 10')">Best Alt-Line Pitcher Edge · Top 10</button>
           <button class="mlb-coach-preset" onclick="askMlbCoachPreset('What are the Top 3 hitter plays today?')">Top 3 Hitter Plays</button>
           <button class="mlb-coach-preset" onclick="askMlbCoachPreset('What are the Top 3 pitcher plays today?')">Top 3 Pitcher Plays</button>
-          <button type="button" class="mlb-coach-preset preset-amber" onclick="openWarriors('HOME_OVER')">&#9876;&#65039; Home Warriors</button>
-          <button type="button" class="mlb-coach-preset preset-amber" onclick="openWarriors('HOME_UNDER')">&#9876;&#65039; Home Duds</button>
-          <button type="button" class="mlb-coach-preset preset-amber" onclick="openWarriors('AWAY_OVER')">&#9876;&#65039; Away Warriors</button>
-          <button type="button" class="mlb-coach-preset preset-amber" onclick="openWarriors('AWAY_UNDER')">&#9876;&#65039; Away Missing Home Duds</button>
           <button type="button" class="mlb-coach-preset preset-amber" onclick="openConsensus()">&#129309; Consensus Plays</button>
           <button type="button" class="mlb-coach-preset preset-amber" onclick="openEdgeAngle('fade','Fade the Public')">&#128293; Fade the Public · Traps</button>
           <button type="button" class="mlb-coach-preset preset-amber" onclick="openEdgeAngle('stacks','Correlated Stacks (2-Leg Same-Team)')">&#128279; Correlated Stacks · 2-Leg</button>
@@ -29975,3 +29971,18 @@ def _mlb_menu_extras(html: str) -> str:
 
 
 _HTML = _mlb_menu_extras(_HTML)
+
+
+def _menu_top30_in_records(page: str) -> str:
+    """Top 30 ROI Categories belongs with the records, not the strategies."""
+    button = re.search(r'<button[^<>]*>[^<]*Top 30 ROI Categories</button>', page)
+    head = r'<div class="mlb-menu-head records"[^>]*>[^<]*</div>'
+    if not button or not re.search(head, page):
+        print("[menu] Top 30 not moved: menu layout changed")
+        return page
+    page = page[:button.start()] + page[button.end():]
+    end = re.search(head, page).end()
+    return page[:end] + "\n      " + button[0] + page[end:]
+
+
+_HTML = _menu_top30_in_records(_HTML)
