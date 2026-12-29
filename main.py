@@ -5138,7 +5138,7 @@ _HTML = """
       </div>
 
       <div class="mlb-ec-tabs" role="tablist" aria-label="Edge Coach Categories">
-        <button type="button" class="mlb-ec-tab on" data-ec="edge" onclick="_mlbEcTab('edge')">&#11088; Edge Picks <span class="cnt">17</span></button>
+        <button type="button" class="mlb-ec-tab on" data-ec="edge" onclick="_mlbEcTab('edge')">&#11088; Edge Picks <span class="cnt">18</span></button>
         <button type="button" class="mlb-ec-tab" data-ec="hitters" onclick="_mlbEcTab('hitters')">&#9918; Hitters <span class="cnt">7</span></button>
         <button type="button" class="mlb-ec-tab" data-ec="pitchers" onclick="_mlbEcTab('pitchers')">&#128293; Pitchers <span class="cnt">6</span></button>
         <button type="button" class="mlb-ec-tab" data-ec="specials" onclick="_mlbEcTab('specials')">&#127919; Matchups &amp; Hot / Cold <span class="cnt">6</span></button>
@@ -5161,9 +5161,10 @@ _HTML = """
           <button class="mlb-coach-preset preset-blue" onclick="askMlbCoachPreset('What are the Best Alt-Line Pitcher Edge Plays? — Top 10')">Best Alt-Line Pitcher Edge · Top 10</button>
           <button class="mlb-coach-preset" onclick="askMlbCoachPreset('What are the Top 3 hitter plays today?')">Top 3 Hitter Plays</button>
           <button class="mlb-coach-preset" onclick="askMlbCoachPreset('What are the Top 3 pitcher plays today?')">Top 3 Pitcher Plays</button>
-          <button type="button" class="mlb-coach-preset preset-amber" onclick="openWarriors()">&#9876;&#65039; Team Warriors · All</button>
-          <button type="button" class="mlb-coach-preset preset-amber" onclick="openWarriors('OVER')">&#9876;&#65039; Team Warriors · Overs</button>
-          <button type="button" class="mlb-coach-preset preset-amber" onclick="openWarriors('UNDER')">&#9876;&#65039; Team Warriors · Unders</button>
+          <button type="button" class="mlb-coach-preset preset-amber" onclick="openWarriors('HOME_OVER')">&#9876;&#65039; Warriors · Home Overs</button>
+          <button type="button" class="mlb-coach-preset preset-amber" onclick="openWarriors('HOME_UNDER')">&#9876;&#65039; Warriors · Home Unders</button>
+          <button type="button" class="mlb-coach-preset preset-amber" onclick="openWarriors('AWAY_OVER')">&#9876;&#65039; Warriors · Away Overs</button>
+          <button type="button" class="mlb-coach-preset preset-amber" onclick="openWarriors('AWAY_UNDER')">&#9876;&#65039; Warriors · Away Unders</button>
           <button type="button" class="mlb-coach-preset preset-amber" onclick="openConsensus()">&#129309; Consensus Plays</button>
           <button type="button" class="mlb-coach-preset preset-amber" onclick="openEdgeAngle('fade','Fade the Public')">&#128293; Fade the Public · Traps</button>
           <button type="button" class="mlb-coach-preset preset-amber" onclick="openEdgeAngle('stacks','Correlated Stacks (2-Leg Same-Team)')">&#128279; Correlated Stacks · 2-Leg</button>
@@ -25605,9 +25606,14 @@ def _wr_record(cat: str = "") -> dict:
 def _wr_view(out: dict, side: str = "") -> dict:
     """Top 10 Overs and Top 10 Unders for each day, or one side only."""
     side = str(side or "").upper()
+    venue, _, rest = side.partition("_")          # HOME_OVER, AWAY_UNDER, ...
+    board = {"HOME": "Home Warrior", "AWAY": "Road Warrior"}.get(venue) if rest else None
+    side = rest if board else side
     sides = (side,) if side in ("OVER", "UNDER") else ("OVER", "UNDER")
 
     def pick(tickets):
+        if board:
+            tickets = [t for t in tickets if t["board"] == board]
         if not any(t["board"].endswith("Warrior") for t in tickets):     # other boards using this view
             keep = [t for s in sides for t in [t for t in tickets if t["legs"][0]["side"] == s][:10]]
             return sorted(keep, key=lambda t: -t["score"])
@@ -25715,6 +25721,10 @@ _EA_UI = r"""
         <button type="button" class="ea-tab on" id="eaSideAll" onclick="eaSides('')">All</button>
         <button type="button" class="ea-tab" id="eaSideOVER" onclick="eaSides('OVER')">Top 10 Overs</button>
         <button type="button" class="ea-tab" id="eaSideUNDER" onclick="eaSides('UNDER')">Top 10 Unders</button>
+        <button type="button" class="ea-tab" id="eaSideHOME_OVER" style="display:none" onclick="eaSides('HOME_OVER')">Home Overs</button>
+        <button type="button" class="ea-tab" id="eaSideHOME_UNDER" style="display:none" onclick="eaSides('HOME_UNDER')">Home Unders</button>
+        <button type="button" class="ea-tab" id="eaSideAWAY_OVER" style="display:none" onclick="eaSides('AWAY_OVER')">Away Overs</button>
+        <button type="button" class="ea-tab" id="eaSideAWAY_UNDER" style="display:none" onclick="eaSides('AWAY_UNDER')">Away Unders</button>
       </div>
     </div>
     <div class="ea-body" id="eaBody"></div>
@@ -25730,6 +25740,10 @@ function legQ(){
   return q.length?'?'+q.join('&'):'';
 }
 function legBtns(){
+  var W=EA.kind==='warriors',L=['HOME_OVER','HOME_UNDER','AWAY_OVER','AWAY_UNDER'];
+  if(W&&L.indexOf(EA.side)<0)EA.side='HOME_OVER';
+  ['All','OVER','UNDER'].forEach(function(v){document.getElementById('eaSide'+v).style.display=W?'none':'';});
+  L.forEach(function(v){var b=document.getElementById('eaSide'+v);b.style.display=W?'':'none';b.classList.toggle('on',EA.side===v);});
   document.getElementById('eaMode').style.display=EA.kind==='mistakes'?'inline-flex':'none';
   [1,2].forEach(function(n){document.getElementById('eaLeg'+n).classList.toggle('on',EA.legs===n);});
   document.getElementById('eaSide').style.display=sided()?'flex':'none';
