@@ -19656,7 +19656,12 @@ def _x_boards(base: dict, only: str = "") -> dict:
             day = str(r.get("date"))
             if wanted(day):
                 plays = sorted((r.get("detail") or {}).get("plays") or [], key=lambda p: -p["score"])
-                add(name, day, [dict(p, tipoff=p.get("start")) for p in plays])
+                rows = [dict(p, tipoff=p.get("start")) for p in plays]
+                if cat == _WR_CAT:
+                    for venue, label in (("Home", "Home Warriors"), ("Away", "Road Warriors")):
+                        add(label, day, [p for p in rows if p.get("venue") == venue])
+                else:
+                    add(name, day, rows)
 
     snaps = docs[_CP_SNAP_CAT]
     if only:
@@ -25506,8 +25511,13 @@ def _wr_build(batch: dict) -> None:
                 streaks.append(dict(common, score=score, board="Streak vs Opponent",
                                     tag=f"Hit this in all {n} games vs {other} on the {where if where == 'road' else 'home'} side",
                                     stats=[[f"{where.title()} vs {other}", f"{n}/{n}"]]))
-        return [(cat, day, max(found, key=lambda p: (p["score"], _bm_dec(p["odds"]))))
-                for cat, found in ((_WR_CAT, warriors), (_ST_CAT, streaks)) if found]
+        out = []
+        for cat, found in ((_WR_CAT, warriors), (_ST_CAT, streaks)):
+            for side in (("OVER", "UNDER") if cat == _WR_CAT else ("",)):
+                pool_ = [p for p in found if not side or p["side"] == side]
+                if pool_:
+                    out.append((cat, day, max(pool_, key=lambda p: (p["score"], _bm_dec(p["odds"])))))
+        return out
 
     with ThreadPoolExecutor(max_workers=6) as pool:
         picks = [x for found in pool.map(best, want.items()) for x in found]
@@ -25515,9 +25525,10 @@ def _wr_build(batch: dict) -> None:
         rows = _wr_rows(day, cat)                # raises on a failed read: nothing is overwritten
         detail = (rows[0].get("detail") if rows else None) or {}
         plays = list(detail.get("plays") or [])
-        have = {p["name"].lower() for p in plays}
+        key_ = lambda p: (p["name"].lower(), p["side"] if cat == _WR_CAT else "")
+        have = {key_(p) for p in plays}
         now = _d.now(_tz.utc)
-        new = [p for c, d, p in picks if (c, d) == (cat, day) and p["name"].lower() not in have
+        new = [p for c, d, p in picks if (c, d) == (cat, day) and key_(p) not in have
                and _bm_dt(p["start"]) > now]
         if new:
             _t3_upsert([{"app": _T3_APP, "date": day, "category": cat, "side": "ALL",
@@ -25597,8 +25608,14 @@ def _wr_view(out: dict, side: str = "") -> dict:
     sides = (side,) if side in ("OVER", "UNDER") else ("OVER", "UNDER")
 
     def pick(tickets):
-        keep = [t for s in sides for t in [t for t in tickets if t["legs"][0]["side"] == s][:10]]
-        return sorted(keep, key=lambda t: -t["score"])
+        if not any(t["board"].endswith("Warrior") for t in tickets):     # other boards using this view
+            keep = [t for s in sides for t in [t for t in tickets if t["legs"][0]["side"] == s][:10]]
+            return sorted(keep, key=lambda t: -t["score"])
+        groups = {}                               # Overs: Home, Road. Unders: Home, Road.
+        for t in tickets:
+            if t["legs"][0]["side"] in sides:
+                groups.setdefault((t["legs"][0]["side"] != "OVER", t["board"]), []).append(t)
+        return [t for k in sorted(groups) for t in sorted(groups[k], key=lambda t: -t["score"])[:10]]
     out = dict(out)
     if "tickets" in out:
         by_day = {}
@@ -25733,8 +25750,17 @@ function legsTbl(legs,graded){
       +'<td class="r">'+esc(odds(l.odds))+'<div class="ea-sub">'+esc(l.book||'')+'</div></td>'+res+'</tr>';
   }).join('')+'</table>';
 }
+var WG='',WN=0;
+function wHead(t,day){
+  if(!/Warrior$/.test(t.board||''))return '';
+  var g=t.board+'s &middot; '+(String(((t.legs||[])[0]||{}).side).toUpperCase()==='OVER'?'Overs':'Unders');
+  if(day+'|'+g===WG){WN++;return '';}
+  WG=day+'|'+g;WN=1;
+  return '<div style="font-weight:900;font-size:1rem;color:#fff;margin:14px 0 6px">'+g+'</div>';
+}
 function paint(){
   var body=document.getElementById('eaBody'),d=EA.data;if(!body||!d)return;
+  WG='';
   if(EA.tab==='today'){
     var tks=(window.MPA_BANK&&window.MPA_BANK.filterTickets)?window.MPA_BANK.filterTickets(d.tickets||[]):(d.tickets||[]);
     var nLeg=(tks[0]&&tks[0].legs)?tks[0].legs.length:1;
@@ -25744,7 +25770,8 @@ function paint(){
     if(!tks.length){var _ssMsg=(window.MPA_BANK&&window.MPA_BANK.sweetSpot&&window.MPA_BANK.sweetSpot()&&(d.tickets||[]).length)?'No plays have all legs priced -150 to +120 today.':'No qualifying plays found for today&#39;s slate.';body.innerHTML=h+'<div class="ea-card" style="color:#94a3b8;text-align:center">'+_ssMsg+'</div>';return;}
     tks.forEach(function(t,i){
       var pay=st*((Number(t.dec)||1)-1);
-      h+='<div class="ea-card"><div class="ea-hdr"><b>#'+(i+1)+' '+esc(t.board||t.section||'Play')+(t.locked?' <span style="color:#fbbf24;font-size:.72rem">LOCKED</span>':'')+'</b>'
+      h+=wHead(t,'');
+      h+='<div class="ea-card"><div class="ea-hdr"><b>#'+(/Warrior$/.test(t.board||'')?WN:i+1)+' '+esc(t.board||t.section||'Play')+(t.locked?' <span style="color:#fbbf24;font-size:.72rem">LOCKED</span>':'')+'</b>'
         +'<span style="font-size:.8rem;color:#cbd5e1">Odds <b>'+esc(odds(t.parlay_odds))+'</b> &middot; Bet '+money(st)+' &middot; Pays '+money(pay)+'</span></div>'
         +(t.tag?'<div class="ea-tag" style="margin-bottom:6px">'+esc(t.tag)+'</div>':'')
         +legsTbl(t.legs,false)+'</div>';
@@ -25784,6 +25811,7 @@ function paint(){
         var _nL=(t.legs&&t.legs.length)?t.legs.length:1;
         var _st=(window.MPA_BANK&&window.MPA_BANK.stakeFor)?window.MPA_BANK.stakeFor('ea_'+EA.kind,_nL,_baseSt):_baseSt;
         var _tn=t.net!=null?(Number(t.net)*(_st/_baseSt)):null;
+        h+=wHead(t,day.date);
         h+='<div class="ea-card"><div class="ea-hdr"><b>'+esc(t.board||t.section||'Play')+'</b>'
           +'<span class="ea-res ea-'+esc(t.result||'PENDING')+'">'+esc(t.result||'PENDING')+(_tn!=null?' ('+money(_tn)+')':'')+'</span></div>'
           +(t.tag?'<div class="ea-tag" style="margin-bottom:6px">'+esc(t.tag)+'</div>':'')
