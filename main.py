@@ -5164,7 +5164,7 @@ _HTML = """
           <button type="button" class="mlb-coach-preset preset-amber" onclick="openWarriors('HOME_OVER')">&#9876;&#65039; Home Warriors</button>
           <button type="button" class="mlb-coach-preset preset-amber" onclick="openWarriors('HOME_UNDER')">&#9876;&#65039; Home Duds</button>
           <button type="button" class="mlb-coach-preset preset-amber" onclick="openWarriors('AWAY_OVER')">&#9876;&#65039; Away Warriors</button>
-          <button type="button" class="mlb-coach-preset preset-amber" onclick="openWarriors('AWAY_UNDER')">&#9876;&#65039; Missing Home Duds</button>
+          <button type="button" class="mlb-coach-preset preset-amber" onclick="openWarriors('AWAY_UNDER')">&#9876;&#65039; Away Missing Home Duds</button>
           <button type="button" class="mlb-coach-preset preset-amber" onclick="openConsensus()">&#129309; Consensus Plays</button>
           <button type="button" class="mlb-coach-preset preset-amber" onclick="openEdgeAngle('fade','Fade the Public')">&#128293; Fade the Public · Traps</button>
           <button type="button" class="mlb-coach-preset preset-amber" onclick="openEdgeAngle('stacks','Correlated Stacks (2-Leg Same-Team)')">&#128279; Correlated Stacks · 2-Leg</button>
@@ -19660,7 +19660,7 @@ def _x_boards(base: dict, only: str = "") -> dict:
                 rows = [dict(p, tipoff=p.get("start")) for p in plays]
                 if cat == _WR_CAT:
                     for venue, side, label in (("Home", "OVER", "Home Warriors"), ("Away", "OVER", "Away Warriors"),
-                                               ("Home", "UNDER", "Home Duds"), ("Away", "UNDER", "Missing Home Duds")):
+                                               ("Home", "UNDER", "Home Duds"), ("Away", "UNDER", "Away Missing Home Duds")):
                         add(label, day, [p for p in rows if p.get("venue") == venue and p.get("side") == side])
                 else:
                     add(name, day, rows)
@@ -25623,7 +25623,7 @@ def _wr_view(out: dict, side: str = "") -> dict:
             if t["legs"][0]["side"] in sides:
                 groups.setdefault((t["legs"][0]["side"] != "OVER", t["board"]), []).append(t)
         names = {("Home Warrior", "OVER"): "Home Warrior", ("Road Warrior", "OVER"): "Away Warrior",
-                 ("Home Warrior", "UNDER"): "Home Dud", ("Road Warrior", "UNDER"): "Missing Home Dud"}
+                 ("Home Warrior", "UNDER"): "Home Dud", ("Road Warrior", "UNDER"): "Away Missing Home Dud"}
         return [dict(t, board=names.get((t["board"], t["legs"][0]["side"]), t["board"]))
                 for k in sorted(groups) for t in sorted(groups[k], key=lambda t: -t["score"])[:10]]
     out = dict(out)
@@ -25728,7 +25728,7 @@ _EA_UI = r"""
         <button type="button" class="ea-tab" id="eaSideHOME_OVER" style="display:none" onclick="eaSides('HOME_OVER')">Home Warriors</button>
         <button type="button" class="ea-tab" id="eaSideHOME_UNDER" style="display:none" onclick="eaSides('HOME_UNDER')">Home Duds</button>
         <button type="button" class="ea-tab" id="eaSideAWAY_OVER" style="display:none" onclick="eaSides('AWAY_OVER')">Away Warriors</button>
-        <button type="button" class="ea-tab" id="eaSideAWAY_UNDER" style="display:none" onclick="eaSides('AWAY_UNDER')">Missing Home Duds</button>
+        <button type="button" class="ea-tab" id="eaSideAWAY_UNDER" style="display:none" onclick="eaSides('AWAY_UNDER')">Away Missing Home Duds</button>
       </div>
     </div>
     <div class="ea-body" id="eaBody"></div>
