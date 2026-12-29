@@ -5138,7 +5138,7 @@ _HTML = """
       </div>
 
       <div class="mlb-ec-tabs" role="tablist" aria-label="Edge Coach Categories">
-        <button type="button" class="mlb-ec-tab on" data-ec="edge" onclick="_mlbEcTab('edge')">&#11088; Edge Picks <span class="cnt">11</span></button>
+        <button type="button" class="mlb-ec-tab on" data-ec="edge" onclick="_mlbEcTab('edge')">&#11088; Edge Picks <span class="cnt">17</span></button>
         <button type="button" class="mlb-ec-tab" data-ec="hitters" onclick="_mlbEcTab('hitters')">&#9918; Hitters <span class="cnt">7</span></button>
         <button type="button" class="mlb-ec-tab" data-ec="pitchers" onclick="_mlbEcTab('pitchers')">&#128293; Pitchers <span class="cnt">6</span></button>
         <button type="button" class="mlb-ec-tab" data-ec="specials" onclick="_mlbEcTab('specials')">&#127919; Matchups &amp; Hot / Cold <span class="cnt">6</span></button>
@@ -5161,6 +5161,12 @@ _HTML = """
           <button class="mlb-coach-preset preset-blue" onclick="askMlbCoachPreset('What are the Best Alt-Line Pitcher Edge Plays? — Top 10')">Best Alt-Line Pitcher Edge · Top 10</button>
           <button class="mlb-coach-preset" onclick="askMlbCoachPreset('What are the Top 3 hitter plays today?')">Top 3 Hitter Plays</button>
           <button class="mlb-coach-preset" onclick="askMlbCoachPreset('What are the Top 3 pitcher plays today?')">Top 3 Pitcher Plays</button>
+          <button type="button" class="mlb-coach-preset preset-amber" onclick="openWarriors()">&#9876;&#65039; Team Warriors · All</button>
+          <button type="button" class="mlb-coach-preset preset-amber" onclick="openWarriors('OVER')">&#9876;&#65039; Team Warriors · Overs</button>
+          <button type="button" class="mlb-coach-preset preset-amber" onclick="openWarriors('UNDER')">&#9876;&#65039; Team Warriors · Unders</button>
+          <button type="button" class="mlb-coach-preset preset-amber" onclick="openConsensus()">&#129309; Consensus Plays</button>
+          <button type="button" class="mlb-coach-preset preset-amber" onclick="openEdgeAngle('fade','Fade the Public')">&#128293; Fade the Public · Traps</button>
+          <button type="button" class="mlb-coach-preset preset-amber" onclick="openEdgeAngle('stacks','Correlated Stacks (2-Leg Same-Team)')">&#128279; Correlated Stacks · 2-Leg</button>
         </div>
       </div>
 
@@ -17475,7 +17481,7 @@ def _t3_rank(boards: dict, n: int, full: bool = False, win: bool = False,
                 by_num[nsig] = c
             else:
                 prev["keys"] = sorted(set(prev["keys"]) | set(c["keys"]))
-        out[g] = deduped
+        out[g] = deduped = _r30_drop_coach_twins(deduped)
         if win:
             out[g].sort(key=lambda c: (-c["win_pct"], -c["roi"], -c["parlays"],
                                        _r30_sec_prio(c["section"], c["board"])))
@@ -17761,7 +17767,9 @@ def _t3_history(force: bool = False, month: str = "", dow: str = "", slate: str 
                 saved["_loaded"] = _t3_time.time()
                 _T3_CACHE[key] = saved
                 return saved
-        boards = _t3_history_boards()
+        base = _t3_history_boards()
+        extra = _x_boards(base)
+        boards = {**base, **extra}
         months = _roi_month_options(d for days in boards.values() for d in days)
         slate_counts = _roi_slate_counts(boards)
         boards = _roi_filter_boards(boards, month, dow, slate)
@@ -17788,8 +17796,9 @@ def _t3_history(force: bool = False, month: str = "", dow: str = "", slate: str 
                 ent["bank_core_error"] = "The Bank Protocol category list could not be built. Please retry."
         if not month and not dow and not slate:
             try:
-                ent["cp_days"] = _cp_days(boards)
-                ent["td_days"] = _td_days(boards)
+                own = {k: v for k, v in boards.items() if k not in extra}
+                ent["cp_days"] = _cp_days(own)
+                ent["td_days"] = _td_days(own)
             except Exception as exc:
                 print(f"[consensus] record failed: {exc!r}")
                 ent["cp_error"] = "The Consensus Record could not be built. Please retry."
@@ -17939,7 +17948,7 @@ def _t3_build(capture: bool = True, full: bool = False, month: str = "", win: bo
     now_utc = datetime.now(_tz.utc)
     today = _t3_today()
     hist = _t3_history(month=month, dow=dow, slate=slate)
-    tb = _t3_today_boards(today)
+    tb = _x_today_boards(today)
     _t3_m = "mix" if mix else ("top2" if start_rank == 2 else "top")
     cat = _mode_cat((_T3WF_SNAP_CAT if full else _T3W_SNAP_CAT) if win else (_T3F_SNAP_CAT if full else _T3_SNAP_CAT), _t3_m)
     saved = _t3_snap_read(today, cat) if capture else {}
@@ -18076,6 +18085,7 @@ def _t3_box_fallback_leg(date_str: str, leg: dict, cache: dict):
     mkt = str(leg.get("market") or leg.get("stat") or leg.get("category") or "").strip().lower()
     skey = None
     if "pitcher" in mkt and ("k" in mkt or "strike" in mkt): skey = "k"
+    elif "batter strikeout" in mkt: skey = "k_bat"
     elif "outs" in mkt: skey = "outs"
     elif "earned" in mkt: skey = "er"
     elif "hits allowed" in mkt or "hits_allowed" in mkt: skey = "ha"
@@ -18851,6 +18861,7 @@ def _bp_core_from(boards: dict, start_rank: int = 1) -> dict:
         seen, picked, k = set(), [], 0
         for r in rr:
             ks = [("s", tuple(r["nets"])), ("b", r["g"], r["sec"], r["board"], r["side"])]
+            ks.append(("t", r["g"], r["board"].strip().lower(), r["side"], r["n"], r["win"]))
             if r["sec"] == "Edge Coach sub-categories":
                 ks.append(("m", r["board"].split(": ", 1)[-1], r["side"]))
             if any(x in seen for x in ks):
@@ -18925,7 +18936,7 @@ def _bp_build(capture: bool = True, dow: str = "", slate: str = "", mode: str = 
         if ent and _t3_time.time() - ent[0] < 90:
             tb = ent[1]
         else:
-            tb = _t3_today_boards(today)
+            tb = _x_today_boards(today)
             _BP_CACHE.clear()
             _BP_CACHE[today] = (_t3_time.time(), tb)
     saved = None
@@ -19589,8 +19600,120 @@ _HTML = _HTML.replace('<button type="button" role="menuitem" class="mlb-menu-ite
 _HTML = _mlb_html_body(_HTML, _BP_UI)
 
 
+# ─── Standalone boards that also rank in the ROI screens ────────────────────
+# Book Mistakes, Easy Line, Consensus, Team Warriors and Streaks join Top 30 / Top 3 /
+# bank tools as separate Overs and Unders categories. They are kept out of
+# _t3_history_boards so Consensus, Top Dogs and the other boards never count them.
+_X_SEC = "Records & Tools"
+_X_TTL = 300
+_X_DOCS = {"ts": 0.0, "docs": None}
+_X_LOCK = __import__("threading").Lock()
+
+
+def _x_docs() -> dict:
+    with _X_LOCK:
+        if _X_DOCS["docs"] is None or _t3_time.time() - _X_DOCS["ts"] > _X_TTL:
+            docs = {cat: list(_t3_iter({"app": f"eq.{_T3_APP}", "category": f"eq.{cat}",
+                                        "side": "eq.ALL", "select": "date,detail"}, page=5))
+                    for cat in (_BM_CAT, _EL_CAT, _WR_CAT, _ST_CAT, _CP_SNAP_CAT)}
+            _X_DOCS.update(ts=_t3_time.time(), docs=docs)
+        return _X_DOCS["docs"]
+
+
+def _x_boards(base: dict, only: str = "") -> dict:
+    """base = the app's own boards (used to grade). only = one date, ungraded."""
+    docs, boards, fetched = _x_docs(), {}, {}
+    today = str(_t3_today())
+    past = "" if only or not getattr(_T3_RUN, "past", False) else str(_T3_RUN.day)
+
+    def wanted(day):
+        return day == only if only else (day <= today and not (past and day >= past))
+
+    def add(name, day, rows):                      # rows are already best first
+        for side in ("OVER", "UNDER"):
+            picked = [p for p in rows if str(p.get("side") or "").upper() == side][:10]
+            for i, p in enumerate(picked):
+                if not p.get("result") and day < today:
+                    got = _t3_box_fallback_leg(day, p, fetched)
+                    if got:
+                        p = dict(p, result=got[0], actual=got[1])
+                _t3_add(boards, ("MLB", _X_SEC, name, ""), day, p, i + 1, i, side)
+
+    for name, cat in (("Book Mistakes", _BM_CAT), ("Easy Line Plays", _EL_CAT)):
+        for r in docs[cat]:
+            day = str(r.get("date"))
+            if not wanted(day):
+                continue
+            found = []
+            for ev in ((r.get("detail") or {}).get("events") or {}).values():
+                for p in (_bm_shown(ev) if cat == _BM_CAT else ev.get("plays") or []):
+                    value = ((1 + p["edge"] / 100) / _bm_dec(p["odds"])) if cat == _BM_CAT else p.get("share", 0)
+                    found.append((value, dict(p, commence_time=ev.get("start"))))
+            add(name, day, [p for _, p in sorted(found, key=lambda x: -x[0])])
+
+    for name, cat in (("Team Warriors", _WR_CAT), ("Streaks vs Opponent", _ST_CAT)):
+        for r in docs[cat]:
+            day = str(r.get("date"))
+            if wanted(day):
+                plays = sorted((r.get("detail") or {}).get("plays") or [], key=lambda p: -p["score"])
+                add(name, day, [dict(p, tipoff=p.get("start")) for p in plays])
+
+    snaps = docs[_CP_SNAP_CAT]
+    if only:
+        days = [{"date": str(r.get("date")), "plays": [p for p in (r.get("detail") or {}).get("plays") or [] if isinstance(p, dict)]}
+                for r in snaps if str(r.get("date")) == only]
+    else:
+        res = {}
+        for k, by_day in base.items():
+            for d, rows in by_day.items():
+                for p in rows:
+                    if p.get("result"):
+                        res.setdefault(k, {}).setdefault(d, {})[_t3_gkey(p)] = (p["result"], p.get("actual"))
+        days = _cp_grade_saved(snaps, {"results": res, "cp_days": _cp_days(base)})
+    for x in days:
+        day = str(x["date"])
+        if wanted(day):
+            add("Consensus Plays", day, [dict(p, tipoff=p.get("start")) for p in x["plays"]])
+    return boards
+
+
+def _x_today_boards(today: str) -> dict:
+    boards = dict(_t3_today_boards(today))
+    try:
+        extra = _x_boards({}, only=str(today))
+        rows = {k: v.get(str(today)) or [] for k, v in extra.items()}
+        boards.update(_t3_drop_injured(rows, today))
+    except Exception as exc:
+        print(f"[roi extra boards] unavailable for {today}: {exc!r}")
+    return boards
+
+
+def _side_view(out: dict, side: str) -> dict:
+    """Top 10 Overs or Unders of a one-leg board and its record."""
+    side = str(side or "").upper()
+    if side not in ("OVER", "UNDER"):
+        return out
+
+    def pick(tickets):
+        return [t for t in tickets or [] if str(t["legs"][0].get("side") or "").upper() == side][:10]
+    out = dict(out)
+    if "tickets" in out:
+        out["tickets"] = pick(out["tickets"])
+    if "days" in out:
+        out["days"] = [dict(d, tickets=pick(d["tickets"])) for d in out["days"] if pick(d["tickets"])]
+        done = [t for d in out["days"] for t in d["tickets"]]
+        w, l, pu, pe = (sum(t.get("result") == r for t in done) for r in ("WIN", "LOSS", "PUSH", "PENDING"))
+        net = sum(t.get("net") or 0.0 for t in done)
+        out.update(wins=w, losses=l, pushes=pu, pending=pe, net=round(net, 2),
+                   roi=round(net / (_T3_STAKE * (w + l)) * 100, 1) if w + l else 0.0)
+    return out
+
+
+
 def _r30_source_boards():
-    return _t3_mlb_all_history(False)
+    boards = _t3_mlb_all_history(False)
+    boards.update(_x_boards(boards))
+    return boards
 
 
 
@@ -19677,6 +19800,28 @@ def _r30_num_sig(c):
             c.get("first"), c.get("last"))
 
 
+def _r30_drop_coach_twins(entries):
+    """An Edge Coach copy of a category (same name, side, record and dates;
+    only the prices differ) is one category: the regular board is kept."""
+    def twin(c):
+        return (c.get("group"), str(c.get("board") or "").strip().lower(), c.get("side"), c.get("wins"),
+                c.get("losses"), c.get("pushes"), c.get("decided", c.get("parlays")),
+                c.get("first"), c.get("last"))
+
+    def coach(c):
+        return "coach" in str(c.get("section") or "").lower()
+    regular = {twin(c): c for c in entries if not coach(c)}
+    out = []
+    for c in entries:
+        kept = regular.get(twin(c)) if coach(c) else None
+        if kept is None:
+            out.append(c)
+            continue
+        kept["keys"] = list(kept.get("keys") or []) + [k for k in c.get("keys") or []
+                                                      if k not in (kept.get("keys") or [])]
+    return out
+
+
 def _r30_dedup_entries(entries):
     by_sig = {}
     out = []
@@ -19704,7 +19849,7 @@ def _r30_dedup_entries(entries):
                 if k not in prev_keys:
                     prev_keys.append(k)
             prev["keys"] = prev_keys
-    return out
+    return _r30_drop_coach_twins(out)
 
 
 def _r30_report(boards, n, full, min_n=None, start_rank=1):
@@ -20323,7 +20468,7 @@ def _r30_boards_today(date_str):
     boards = _r30_source_boards()
     # Include today's original saved ranks and unresolved players without
     # replacing a final result or rebuilding any of today's picks.
-    today = _t3_today_boards(date_str)
+    today = _x_today_boards(date_str)
     for key, rows in today.items():
         days = boards.setdefault(key, {})
         existing = days.get(date_str, [])
@@ -21744,6 +21889,7 @@ _CP_UI = r"""
       <div style="display:flex;gap:6px;flex-wrap:wrap">
         <button type="button" class="cp-tab on" id="cpTabToday" role="tab" onclick="cpTab('today')">Today's Plays</button>
         <button type="button" class="cp-tab" id="cpTabRec" role="tab" onclick="cpTab('record')">Consensus Record</button>
+        <span style="width:100%;display:flex;gap:6px;flex-wrap:wrap"><button type="button" class="cp-tab on" id="cpSideAll" onclick="cpSide('')">All</button><button type="button" class="cp-tab" id="cpSideOVER" onclick="cpSide('OVER')">Top 10 Overs</button><button type="button" class="cp-tab" id="cpSideUNDER" onclick="cpSide('UNDER')">Top 10 Unders</button></span>
       </div>
       <div role="group" aria-label="Ticket type" style="display:flex;gap:4px;background:#0b1220;padding:3px;border-radius:999px;border:1px solid #1e293b">
         <button type="button" class="cp-tab on" id="cpModeSingles" onclick="cpMode('singles')" style="padding:4px 12px;font-size:.76rem;border-radius:999px">Singles</button>
@@ -21870,6 +22016,9 @@ function parlayRow(t,idx,stake,graded,meta){
     +'<td class="r" style="font-weight:800;white-space:nowrap">'+am(t.amOdds)+'</td>'
     +(graded?'<td class="r"><span class="cp-res cp-'+esc(t.result)+'">'+esc(t.result)+'</span></td>'+pl:'<td class="r">$'+stake.toFixed(2)+'</td>')+'</tr>';
 }
+var SIDE='';
+function bySide(list){list=list||[];return SIDE?list.filter(function(p){return String(p.side||'').toUpperCase()===SIDE;}).slice(0,10):list;}
+window.cpSide=function(v){SIDE=v;['','OVER','UNDER'].forEach(function(k){el('cpSide'+(k||'All')).classList.toggle('on',k===v);});cpRepaint();};
 function syncModeBtns(){
   var b1=el('cpModeSingles'),b2=el('cpModeParlay2');
   if(b1)b1.classList.toggle('on',MODE==='singles');
@@ -21882,7 +22031,7 @@ function renderToday(){
   WHY_LIST=[];
   window.MPA_BANK.register('cp',cpRepaint);
   var bank=window.MPA_BANK.bank();
-  var _plays=(d.plays||[]).filter(function(p){return window.MPA_BANK.legOk(p&&p.odds);});
+  var _plays=bySide(d.plays).filter(function(p){return window.MPA_BANK.legOk(p&&p.odds);});
   if(MODE==='parlay2'){
     var stake=window.MPA_BANK.whatIf()||Math.max(1,Math.round(bank*1.0)/100);
     var built=buildTwoLeg(_plays),tks=built.tickets,openT=tks.filter(function(t){return !t.started;});
@@ -21911,7 +22060,7 @@ function renderRec(){
     var pscope=get('pscope','dec');
     var decStart='2026-01-01';
     var days=(d.days||[]).filter(function(x){return pscope==='track'?(x.date>=d.start):(x.date>=decStart);}).map(function(x){
-      var fplays=(x.plays||[]).filter(function(q){return window.MPA_BANK.legOk(q&&q.odds);});
+      var fplays=bySide(x.plays).filter(function(q){return window.MPA_BANK.legOk(q&&q.odds);});
       var built=buildTwoLeg(fplays);
       return Object.assign({},x,{plays:fplays,tickets:built.tickets,leftover:built.leftover});
     }).filter(function(x){return x.tickets.length>0;});
@@ -21939,7 +22088,7 @@ function renderRec(){
       }).join(''):'<p class="cp-empty">No 2-leg consensus parlays found in this range yet.</p>');
     return;
   }
-  var stake=window.MPA_BANK.whatIf()||Math.max(1,Math.round(_b0*1.5)/100),scope=get('scope','track'),days=d.days.filter(function(x){return scope==='all'||x.date>=d.start;}).map(function(x){return Object.assign({},x,{plays:(x.plays||[]).filter(function(q){return window.MPA_BANK.legOk(q&&q.odds);})});}).filter(function(x){return x.plays.length>0;});
+  var stake=window.MPA_BANK.whatIf()||Math.max(1,Math.round(_b0*1.5)/100),scope=get('scope','track'),days=d.days.filter(function(x){return scope==='all'||x.date>=d.start;}).map(function(x){return Object.assign({},x,{plays:bySide(x.plays).filter(function(q){return window.MPA_BANK.legOk(q&&q.odds);})});}).filter(function(x){return x.plays.length>0;});
   var earlier=d.days.filter(function(x){return x.date<d.start;});
   var w=0,l=0,p=0,pe=0,st=0,pl=0,bank=_b0,low=_b0,hi=_b0;
   days.slice().reverse().forEach(function(x){var s=Math.max(1,Math.round(bank*1.5)/100),dp=0;x.plays.forEach(function(q){if(q.result==='WIN'){w++;st+=stake;pl+=stake*(dec(q.odds)-1);dp+=s*(dec(q.odds)-1);}else if(q.result==='LOSS'){l++;st+=stake;pl-=stake;dp-=s;}else if(q.result==='PUSH'){p++;}else{pe++;}});bank+=dp;low=Math.min(low,bank);hi=Math.max(hi,bank);});
@@ -22675,7 +22824,7 @@ def _dw_build(capture: bool = True, dow: str = "", slate: str = "", cat: str = _
         if ent and _t3_time.time() - ent[0] < 90:
             tb = ent[1]
         else:
-            tb = _t3_today_boards(today)
+            tb = _x_today_boards(today)
             _DW_CACHE.clear()
             _DW_CACHE[today] = (_t3_time.time(), tb)
     saved = None
@@ -23133,7 +23282,7 @@ def _tpp_build(capture: bool = True, dow: str = "", slate: str = "", mode: str =
         if ent and _t3_time.time() - ent[0] < 90:
             tb = ent[1]
         else:
-            tb = _t3_today_boards(today)
+            tb = _x_today_boards(today)
             _DW_CACHE.clear()
             _DW_CACHE[today] = (_t3_time.time(), tb)
     saved = None
@@ -23610,7 +23759,7 @@ def _nbtp_build(capture: bool = True) -> dict:
         if ent and _t3_time.time() - ent[0] < 90:
             tb = ent[1]
         else:
-            tb = _t3_today_boards(today)
+            tb = _x_today_boards(today)
             _NBTP_CACHE.clear()
             _NBTP_CACHE[today] = (_t3_time.time(), tb)
     dow_i = date.fromisoformat(today).weekday()
@@ -24358,10 +24507,12 @@ def _ea_build_stacks(capture: bool = True) -> dict:
         sc = (mp, -rk, o)
         leg = _t3_leg_out(p, now_utc)
         leg["key"] = k
-        if any(w in mk for w in ("assist", "ast", "pra", "pts+ast", "p+a")):
-            by_team_1.setdefault(tm, []).append((sc, leg, mp))
-        elif any(w in mk for w in ("point", "pts", "3-p", "3pm", "three")) and not any(w in mk for w in ("assist", "ast", "reb")):
-            by_team_2.setdefault(tm, []).append((sc, leg, mp))
+        kind = str(p.get("market") or "").strip().lower()
+        if "rbi" in kind and "+" not in kind and "hrr" not in kind:
+            by_team_2.setdefault(tm, []).append((sc, leg, mp))       # drives the runner in
+        elif "allowed" not in mk and "pitch" not in mk and "strike" not in mk and any(
+                w in kind for w in ("hit", "walk", "runs", "total base", "h+r+rbi", "hrr")):
+            by_team_1.setdefault(tm, []).append((sc, leg, mp))       # gets on base
     fresh = []
     for tm in sorted(set(by_team_1) & set(by_team_2)):
         l1s = sorted(by_team_1[tm], key=lambda x: x[0], reverse=True)
@@ -24385,7 +24536,7 @@ def _ea_build_stacks(capture: bool = True) -> dict:
             "section": "Correlated Stacks", "board": f"{tm} Same-Team Stack", "side": "Overs",
             "parlay_odds": po, "dec": round(dd, 4),
             "payout": round(_T3_STAKE * (dd - 1.0), 2), "locked": False,
-            "tag": "Playmaker AST Over + Teammate Scorer PTS/3PM Over",
+            "tag": "Teammate gets on base + teammate drives him in",
         }))
     fresh = [x[1] for x in sorted(fresh, key=lambda x: x[0], reverse=True)][:max(0, 10 - len(locked_tks))]
     tickets = locked_tks + fresh
@@ -24393,7 +24544,7 @@ def _ea_build_stacks(capture: bool = True) -> dict:
         _t3_upsert([{"app": _T3_APP, "date": today, "category": cat, "side": "ALL",
                       "detail": {"date": today, "kind": "stacks", "tickets": tickets}}])
     return {"date": today, "kind": "stacks", "title": "Correlated Stacks (2-Leg Same-Team)",
-            "desc": "Same-team 2-leg positive-correlation parlays pairing a Playmaker Assists Over with a Teammate Scorer Points/3PM Over in the same game (minimum -150 combined 2-leg odds). Pregame-locked with own 2-leg parlay record.", "stake": _T3_STAKE, "tickets": tickets, "locked_n": len(locked_tks)}
+            "desc": "Same-team 2-leg parlays pairing a batter who gets on base with a teammate RBI Over in the same game (minimum -150 combined 2-leg odds). Pregame-locked with own 2-leg parlay record.", "stake": _T3_STAKE, "tickets": tickets, "locked_n": len(locked_tks)}
 
 def _nba_b2b_alt_tags(result: dict) -> dict:
     """Detect Back-to-Back (played yesterday) and High-Altitude Road (@ DEN / @ UTA) from loaded game logs (zero API calls)."""
@@ -24576,27 +24727,930 @@ def _ea_record(kind: str) -> dict:
     return {"kind": kind, "stake": _T3_STAKE, "wins": w_tot, "losses": l_tot, "pushes": p_tot,
             "pending": pe_tot, "net": round(net_tot, 2), "roi": roi, "days": days}
 
+# ─── Shared MLB helpers for the boards below ─────────────────────────────────
+import time
+
+_MLB_API = "https://statsapi.mlb.com/api/v1"
+_MLB_PLAYERS: dict = {}
+_ST_CAT = "__streaks_vs_opp__"
+
+
+def _mlb_slug(value) -> str:
+    key = "".join(c for c in str(value or "").lower() if c.isalnum())
+    return {"bet99caon": "bet99", "williamhillus": "caesars", "thescorebet": "thescore"}.get(key, key)
+
+
+def _t3_drop_injured(boards: dict, today: str) -> dict:
+    return boards                        # books pull MLB lines when a player is scratched
+
+
+def _mlb_same(a, b) -> bool:
+    a, b = _t3_name(a), _t3_name(b)
+    return bool(a and b) and (a == b or a.endswith(" " + b) or b.endswith(" " + a))
+
+
+def _mlb_player(name: str, before: str):
+    """(team name, {"hitting"/"pitching": games before the date, newest first})."""
+    hit = _MLB_PLAYERS.get((name, before))
+    if hit and time.time() - hit[0] < 3600:
+        return hit[1]
+
+    def get(path, **params):
+        res = httpx.get(_MLB_API + path, params=params, timeout=10)
+        res.raise_for_status()
+        return res.json()
+    people = get("/people/search", names=name, hydrate="currentTeam").get("people") or []
+    person = next((p for p in people if _t3_name(p.get("fullName")) == _t3_name(name) and p.get("active", True)), None)
+    if not person:
+        return "", {}
+    logs = {"hitting": [], "pitching": []}
+    year = int(before[:4])
+    for season in (year, year - 1):
+        data = get(f"/people/{person['id']}/stats", stats="gameLog", group="hitting,pitching",
+                   season=season, gameType="R,F,D,L,W")
+        for part in data.get("stats") or []:
+            group = str((part.get("group") or {}).get("displayName") or "").lower()
+            for sp in part.get("splits") or []:
+                if group in logs and "" < str(sp.get("date") or "") < before:
+                    logs[group].append({"date": sp["date"], "venue": "Home" if sp.get("isHome") else "Away",
+                                        "opp": (sp.get("opponent") or {}).get("name") or "",
+                                        "stat": sp.get("stat") or {}})
+    for games in logs.values():
+        games.sort(key=lambda g: g["date"], reverse=True)
+    result = ((person.get("currentTeam") or {}).get("name") or "", logs)
+    _MLB_PLAYERS[(name, before)] = (time.time(), result)
+    return result
+
+
+def _mlb_values(logs: dict, key: str, venue: str = "", opp: str = "") -> list:
+    """The stat for one market, newest first. Pitchers: starts only."""
+    cols = {"batter_hits": "hits", "batter_total_bases": "totalBases", "batter_walks": "baseOnBalls",
+            "batter_runs_scored": "runs", "batter_rbis": "rbi", "batter_home_runs": "homeRuns",
+            "batter_strikeouts": "strikeOuts", "pitcher_strikeouts": "strikeOuts", "pitcher_outs": "outs",
+            "pitcher_earned_runs": "earnedRuns", "pitcher_hits_allowed": "hits", "pitcher_walks": "baseOnBalls"}
+    pitching = key.startswith("pitcher_")
+    out = []
+    for g in (logs or {}).get("pitching" if pitching else "hitting") or []:
+        st = g["stat"]
+        if venue and g["venue"] != venue:
+            continue
+        if opp and not _mlb_same(g["opp"], opp):
+            continue
+        if pitching and not st.get("gamesStarted"):
+            continue
+        if key == "batter_hits_runs_rbis":
+            parts = [st.get(c) for c in ("hits", "runs", "rbi")]
+            value = None if None in parts else sum(parts)
+        else:
+            value = st.get(cols.get(key, ""))
+        if value is not None:
+            out.append(float(value))
+    return out
+
+
+# ─── Book Mistakes (own record) ──────────────────────────────────────────────
+# One book's price against the fair price of at least 3 other books on the same
+# line. Saved before each game from the same odds the run already pulls; the
+# last pregame look is locked at start time and graded from final box scores.
+_BM_CAT = "__book_mistakes__"
+_BM_MIN_EDGE = 0.05
+_BM_MIN_OTHERS = 3
+_BM_ODDS = (-110, 150)                  # price range shown
+_BM_FLOOR = -1000
+_BM_MARKETS = {"batter_hits": "Hits", "batter_total_bases": "Total Bases", "batter_walks": "Walks",
+               "batter_hits_runs_rbis": "H+R+RBI", "batter_runs_scored": "Runs", "batter_rbis": "RBI",
+               "batter_home_runs": "Home Runs", "batter_strikeouts": "Batter Strikeouts",
+               "pitcher_strikeouts": "Pitcher Strikeouts", "pitcher_outs": "Pitching Outs",
+               "pitcher_earned_runs": "Earned Runs", "pitcher_hits_allowed": "Hits Allowed",
+               "pitcher_walks": "Walks Allowed"}
+_BM_LOCK = __import__("threading").Lock()
+_BM_NAMES = {"bet99": "Bet99", "thescore": "theScore Bet", "bet365": "bet365",
+             "draftkings": "DraftKings", "fanduel": "FanDuel", "betmgm": "BetMGM",
+             "caesars": "Caesars", "betrivers": "BetRivers", "ballybet": "Bally Bet"}
+
+
+def _bm_dt(value):
+    from datetime import datetime as _d
+    try:
+        return _d.fromisoformat(str(value).replace("Z", "+00:00"))
+    except ValueError:
+        return None
+
+
+def _bm_dec(o):
+    return 1.0 + (o / 100.0 if o > 0 else 100.0 / -o)
+
+
+def _bm_find(event: dict) -> list:
+    quotes = {}
+    for book in event.get("bookmakers") or []:
+        slug = _mlb_slug(book.get("key") or book.get("title") or "")
+        if slug not in _BM_NAMES:
+            continue
+        for market in book.get("markets") or []:
+            key = market.get("key")
+            if key not in _BM_MARKETS:
+                continue
+            for oc in market.get("outcomes") or []:
+                side = str(oc.get("name") or "").upper()
+                name = str(oc.get("description") or "").strip()
+                try:
+                    line, price = float(oc.get("point")), int(float(oc.get("price")))
+                except (TypeError, ValueError):
+                    continue
+                if side in ("OVER", "UNDER") and name and abs(price) >= 100:
+                    quotes.setdefault((key, name, line), {}).setdefault(slug, {})[side] = price
+    plays = []
+    for (key, name, line), books in quotes.items():
+        best = {}
+        for slug, mine in books.items():
+            others = []
+            for other, q in books.items():
+                if other != slug and "OVER" in q and "UNDER" in q:
+                    over, under = 1 / _bm_dec(q["OVER"]), 1 / _bm_dec(q["UNDER"])
+                    others.append(over / (over + under))
+            if len(others) < _BM_MIN_OTHERS:
+                continue
+            fair_over = sum(others) / len(others)
+            for side, price in mine.items():
+                fair = fair_over if side == "OVER" else 1 - fair_over
+                edge = fair * _bm_dec(price) - 1
+                if price >= _BM_FLOOR and edge >= _BM_MIN_EDGE and (
+                        side not in best or _bm_dec(price) > _bm_dec(best[side]["odds"])):
+                    best[side] = {"name": name, "key": key, "market": _BM_MARKETS[key], "side": side,
+                                  "line": line, "odds": price, "book": _BM_NAMES[slug],
+                                  "edge": round(edge * 100, 1)}
+        plays.extend(best.values())
+    return plays
+
+
+def _bm_save(date_str: str, detail: dict) -> None:
+    _t3_upsert([{"app": _T3_APP, "date": date_str, "category": _BM_CAT, "side": "ALL",
+                 "wins": 0, "losses": 0, "locked": False, "detail": detail}])
+
+
+def _bm_rows(date_str: str = "") -> list:
+    q = {"app": f"eq.{_T3_APP}", "category": f"eq.{_BM_CAT}", "side": "eq.ALL",
+         "select": "date,detail", "order": "date.desc"}
+    if date_str:
+        q["date"] = f"eq.{date_str}"
+    return _t3_read(q, 50)
+
+
+def _bm_capture(event) -> None:
+    """Save one upcoming game's plays; a started game is never touched again."""
+    _el_capture(event)                         # Easy Line Plays read the same odds
+    _wr_feed(event)
+    try:
+        from datetime import datetime as _d, timezone as _tz
+        from zoneinfo import ZoneInfo
+        start = _bm_dt((event or {}).get("commence_time"))
+        if not start or start <= _d.now(_tz.utc):
+            return
+        seen = {m.get("key") for b in event.get("bookmakers") or [] for m in b.get("markets") or []}
+        seen &= set(_BM_MARKETS)
+        if not seen:
+            return
+        plays = _bm_find(event)
+        date_str = start.astimezone(ZoneInfo("America/Toronto")).date().isoformat()
+        with _BM_LOCK:
+            rows = _bm_rows(date_str)          # raises on a failed read: nothing is overwritten
+            detail = (rows[0].get("detail") if rows else None) or {}
+            events = detail.setdefault("events", {})
+            old = events.get(str(event.get("id"))) or {}
+            # a play keeps the price it was first found at; later reads only mark it gone
+            ident = lambda p: (p.get("name"), p.get("key"), p.get("side"), p.get("line"))
+            found = {ident(p) for p in plays}
+            keep = []
+            for p in old.get("plays") or []:
+                if p.get("key") in seen:
+                    p["gone"] = ident(p) not in found
+                keep.append(p)
+            have = {ident(p) for p in keep}
+            plays = sorted((p for p in plays if ident(p) not in have),
+                           key=lambda p: -(1 + p["edge"] / 100) / _bm_dec(p["odds"]))
+            events[str(event.get("id"))] = {
+                "start": event.get("commence_time"),
+                "game": f"{event.get('away_team', '')} @ {event.get('home_team', '')}",
+                "plays": keep + plays}
+            _bm_save(date_str, detail)
+    except Exception as exc:
+        print(f"[book_mistakes] save failed: {exc}")
+
+
+def _bm_shown(ev: dict) -> list:
+    """In the price range, and one play per player per stat: never both sides."""
+    best = {}
+    for p in ev.get("plays") or []:
+        if not _BM_ODDS[0] <= p.get("odds", 0) <= _BM_ODDS[1]:
+            continue
+        key = (p["name"].lower(), p["key"])
+        fair = (1 + p["edge"] / 100) / _bm_dec(p["odds"])
+        if key not in best:                 # the first one found stays
+            best[key] = (fair, p)
+    return [p for _, p in best.values()]
+
+
+def _bm_ticket(play: dict, ev: dict, started: bool) -> dict:
+    o = play["odds"]
+    fair = (1 + play["edge"] / 100) / _bm_dec(o)
+    return {"board": "Book Mistake", "dec": _bm_dec(o), "parlay_odds": o, "locked": started,
+            "fair": fair,
+            "tag": f"{fair * 100:.1f}% win chance · {play['edge']:.1f}% better than the other books' fair price" + (" · price no longer offered" if play.get("gone") and not started else ""),
+            "legs": [{"key": play["key"], "name": play["name"], "team": ev.get("game", ""), "opp": "",
+                      "market": play["market"], "side": play["side"], "line": play["line"],
+                      "odds": o, "book": play["book"], "started": started}]}
+
+
+def _bm_pairs(singles: list, size: int = 2) -> list:
+    """Parlays from one day's plays: most likely first, all different players."""
+    used, out = set(), []
+    for i, first in enumerate(singles):
+        if i in used:
+            continue
+        picked, names = [i], {first["legs"][0]["name"].lower()}
+        for k in range(i + 1, len(singles)):
+            if len(picked) == size:
+                break
+            name = singles[k]["legs"][0]["name"].lower()
+            if k not in used and name not in names:
+                picked.append(k)
+                names.add(name)
+        if len(picked) < size:
+            continue
+        used.update(picked)
+        pair = [singles[k] for k in picked]
+        dec = fair = 1.0
+        for t in pair:
+            dec *= t["dec"]
+            fair *= t["fair"]
+        ticket = {"board": f"Book Mistake {size}-Leg", "dec": dec, "fair": fair,
+                  "parlay_odds": round((dec - 1) * 100) if dec >= 2 else round(-100 / (dec - 1)),
+                  "locked": any(t["locked"] for t in pair),
+                  "tag": f"{fair * 100:.1f}% win chance for all {size} legs",
+                  "legs": [t["legs"][0] for t in pair]}
+        if "result" in first:
+            results = [t["result"] for t in pair]
+            if "LOSS" in results:
+                result = "LOSS"
+            elif "PENDING" in results:
+                result = "PENDING"
+            elif results == ["PUSH"] * size:
+                result = "PUSH"
+            else:
+                result = "WIN"
+                for t in pair:                  # a pushed leg drops out of the price
+                    if t["result"] == "PUSH":
+                        ticket["dec"] /= t["dec"]
+            net = {"WIN": round(_T3_STAKE * (ticket["dec"] - 1), 2), "LOSS": -_T3_STAKE,
+                   "PUSH": 0.0, "PENDING": None}[result]
+            ticket.update(result=result, net=net)
+        out.append(ticket)
+    return out
+
+
+_BM_HIST_CACHE = {}
+
+
+def _bm_history(name: str, keys: list, before: str) -> dict:
+    logs = _mlb_player(name, before)[1]
+    return {key: _mlb_values(logs, key) for key in keys}
+
+
+def _bm_add_stats(dated: list) -> None:
+    """Season, L10, season average and edge vs price on every card."""
+    from concurrent.futures import ThreadPoolExecutor
+    want = {}
+    for before, leg in dated:
+        want.setdefault((leg["name"], before), set()).add(leg["key"])
+
+    def load(item):
+        (name, before), keys = item
+        cached = _BM_HIST_CACHE.get((name, before))
+        if cached and time.time() - cached[0] < 3600 and keys <= cached[1]:
+            return (name, before), cached[2]
+        try:
+            values = _bm_history(name, sorted(keys), before)
+        except Exception as exc:
+            print(f"[book_mistakes] stats unavailable for {name}: {exc}")
+            return (name, before), {}
+        if values:
+            _BM_HIST_CACHE[(name, before)] = (time.time(), keys, values)
+        return (name, before), values
+
+    with ThreadPoolExecutor(max_workers=8) as pool:
+        found = dict(pool.map(load, want.items()))
+    for before, leg in dated:
+        values = found.get((leg["name"], before), {}).get(leg["key"]) or []
+        if not values:
+            continue
+        over = leg["side"] == "OVER"
+        hit = lambda v: v > leg["line"] if over else v < leg["line"]
+        hits, last = sum(map(hit, values)), values[:10]
+        rate = hits / len(values)
+        gap = (rate - 1 / _bm_dec(leg["odds"])) * 100
+        leg["stats"] = [
+            ["Season", f"{hits}/{len(values)} ({rate * 100:.1f}%)"],
+            ["L10", f"{sum(map(hit, last))}/{len(last)}"],
+            ["Season Avg", f"{sum(values) / len(values):.2f}"],
+            ["Edge vs Price", f"{gap:+.1f}%"]]
+
+
+_BM_TEAM_CACHE = {}
+
+
+def _bm_team(name: str, game: str) -> str:
+    """The player's team, only when it is one of the two teams in the game."""
+    team = _mlb_player(name, str(_t3_today()))[0]
+    return next((t for t in game.split(" @ ") if _mlb_same(t, team)), "")
+
+
+def _bm_add_teams(tickets: list) -> None:
+    """Show each player's team in front of the game."""
+    from concurrent.futures import ThreadPoolExecutor
+    legs = [leg for ticket in tickets for leg in ticket["legs"]]
+
+    def load(item):
+        name, game = item
+        cached = _BM_TEAM_CACHE.get(item)
+        if cached and time.time() - cached[0] < 3600:
+            return item, cached[1]
+        try:
+            team = _bm_team(name, game)
+        except Exception as exc:
+            print(f"[book_mistakes] team unavailable for {name}: {exc}")
+            return item, ""
+        if team:
+            _BM_TEAM_CACHE[item] = (time.time(), team)
+        return item, team
+
+    want = {(leg["name"], leg["team"]) for leg in legs}
+    with ThreadPoolExecutor(max_workers=8) as pool:
+        found = dict(pool.map(load, want))
+    done = set()
+    for leg in legs:
+        team = found.get((leg["name"], leg["team"]))
+        if team and id(leg) not in done:
+            done.add(id(leg))
+            leg["team"] = f"{team} · {leg['team']}"
+
+
+def _bm_side(tickets: list, side: str) -> list:
+    """Top 10 Overs or Unders of one day's singles (already most likely first)."""
+    side = str(side or "").upper()
+    if side not in ("OVER", "UNDER"):
+        return tickets
+    return [t for t in tickets if t["legs"][0]["side"] == side][:10]
+
+
+def _bm_today(legs: int = 1, side: str = "") -> dict:
+    from datetime import datetime as _d, timezone as _tz
+    now, today = _d.now(_tz.utc), _t3_today()
+    tickets, dated = [], []
+    for row in sorted(_bm_rows(), key=lambda r: r.get("date")):
+        if str(row.get("date")) < str(today):
+            continue
+        day = []
+        for ev in ((row.get("detail") or {}).get("events") or {}).values():
+            start = _bm_dt(ev.get("start"))
+            day += [_bm_ticket(p, ev, bool(start and start <= now)) for p in _bm_shown(ev)]
+        day.sort(key=lambda t: -t["fair"])
+        day = _bm_side(day, side)
+        dated += [(str(row.get("date")), t["legs"][0]) for t in day]
+        if 2 <= legs <= 5:
+            day = _bm_pairs(day, legs)
+        if str(row.get("date")) != str(today):
+            for t in day:
+                t["tag"] += f" · {row.get('date')}"
+        tickets += day
+    _bm_add_stats(dated)
+    _bm_add_teams(tickets)
+    return {"date": today, "stake": _T3_STAKE, "tickets": tickets,
+            "desc": (f"Each parlay joins {legs} of the day's plays (different players), most likely first. " if legs > 1 else "") +
+                    (f"Top 10 {side.title()}s only. " if side.upper() in ("OVER", "UNDER") else "") +
+                    ("Plays priced -110 to +150 where one sportsbook pays at least 5% more than the fair "
+                     "price from 3 or more other books on the same line. Most likely winner first. Updated each time picks are run, and locked "
+                     "at game time. Check the price is still there before betting.")}
+
+
+def _bm_record(legs: int = 1, side: str = "") -> dict:
+    days = []
+    today, box = str(_t3_today()), {}
+    for row in _bm_rows():
+        date_str, detail = str(row.get("date")), row.get("detail") or {}
+        if date_str > today:
+            continue
+        tickets, changed = [], False
+        for ev in (detail.get("events") or {}).values():
+            for play in _bm_shown(ev):
+                result, actual = play.get("result"), play.get("actual")
+                if not result:
+                    got = _t3_box_fallback_leg(date_str, play, box)
+                    if got:
+                        result, actual = got[0], got[1]
+                        if date_str < today:
+                            play["result"], play["actual"], changed = result, actual, True
+                ticket = _bm_ticket(play, ev, True)
+                ticket["legs"][0].update(result=result or "PENDING", actual=actual)
+                net = {"WIN": round(_T3_STAKE * (ticket["dec"] - 1), 2),
+                       "LOSS": -_T3_STAKE, "PUSH": 0.0}.get(result)
+                tickets.append(dict(ticket, result=result or "PENDING", net=net))
+        if changed:
+            with _BM_LOCK:
+                _bm_save(date_str, detail)
+        if tickets:
+            tickets.sort(key=lambda t: -t["fair"])
+            tickets = _bm_side(tickets, side)
+            if 2 <= legs <= 5:
+                tickets = _bm_pairs(tickets, legs)
+        if tickets:
+            days.append({"date": date_str, "tickets": tickets})
+    done = [t for day in days for t in day["tickets"]]
+    w, l, pushes, pending = (sum(t["result"] == r for t in done) for r in ("WIN", "LOSS", "PUSH", "PENDING"))
+    net_total = sum(t["net"] or 0.0 for t in done)
+    decided = w + l
+    _bm_add_teams([t for day in days for t in day["tickets"]])
+    return {"kind": "mistakes", "stake": _T3_STAKE, "wins": w, "losses": l, "pushes": pushes,
+            "pending": pending, "net": round(net_total, 2),
+            "roi": round(net_total / (_T3_STAKE * decided) * 100, 1) if decided else 0.0,
+            "days": days}
+
+
+# ─── Easy Line Plays (own record) ────────────────────────────────────────────
+# One book's line is at least 1 point easier than the middle line of all books
+# (and at least 10% of it), at a price as good as the others or better. Same
+# pregame odds as Book Mistakes; a play keeps the line and price first found.
+_EL_CAT = "__easy_line__"
+_EL_MIN_GAP = 1.0
+_EL_MIN_SHARE = 0.10
+_EL_ODDS = (-200, 150)
+_EL_MIN_BOOKS = 4
+_EL_PER_DAY = 10
+_EL_LOCK = __import__("threading").Lock()
+_EL_TEAMS = {}
+_EL_LOGS = {}
+
+
+def _el_find(event: dict) -> list:
+    from statistics import median
+    quotes = {}
+    for book in event.get("bookmakers") or []:
+        slug = _mlb_slug(book.get("key") or book.get("title") or "")
+        if slug not in _BM_NAMES:
+            continue
+        for market in book.get("markets") or []:
+            key = market.get("key")
+            if key not in _BM_MARKETS:
+                continue
+            for oc in market.get("outcomes") or []:
+                side = str(oc.get("name") or "").upper()
+                name = str(oc.get("description") or "").strip()
+                try:
+                    line, price = float(oc.get("point")), int(float(oc.get("price")))
+                except (TypeError, ValueError):
+                    continue
+                if side in ("OVER", "UNDER") and name and abs(price) >= 100:
+                    quotes.setdefault((key, name, side), {})[slug] = (line, price)
+    plays = []
+    for (key, name, side), books in quotes.items():
+        if len(books) < _EL_MIN_BOOKS:
+            continue
+        middle = median(line for line, _ in books.values())
+        easier = -1 if side == "OVER" else 1          # lower line for Over, higher for Under
+        slug, (line, price) = max(books.items(),
+                                  key=lambda kv: (easier * kv[1][0], _bm_dec(kv[1][1])))
+        gap = (line - middle) * easier
+        others = [_bm_dec(p) for l, p in books.values() if l != line]
+        if (gap < _EL_MIN_GAP or gap / max(middle, 1) < _EL_MIN_SHARE or not others
+                or not _EL_ODDS[0] <= price <= _EL_ODDS[1] or _bm_dec(price) < median(others)):
+            continue
+        plays.append({"name": name, "key": key, "market": _BM_MARKETS[key], "side": side,
+                      "line": line, "odds": price, "book": _BM_NAMES[slug], "middle": middle,
+                      "gap": round(gap, 2), "share": round(gap / max(middle, 1), 3)})
+    return plays
+
+
+def _el_rows(date_str: str = "") -> list:
+    q = {"app": f"eq.{_T3_APP}", "category": f"eq.{_EL_CAT}", "side": "eq.ALL",
+         "select": "date,detail", "order": "date.desc"}
+    if date_str:
+        q["date"] = f"eq.{date_str}"
+    return _t3_read(q, 50)
+
+
+def _el_save(date_str: str, detail: dict) -> None:
+    _t3_upsert([{"app": _T3_APP, "date": date_str, "category": _EL_CAT, "side": "ALL",
+                 "wins": 0, "losses": 0, "locked": False, "detail": detail}])
+
+
+def _el_capture(event) -> None:
+    """Save one upcoming game's plays; a started game is never touched again."""
+    try:
+        from datetime import datetime as _d, timezone as _tz
+        from zoneinfo import ZoneInfo
+        start = _bm_dt((event or {}).get("commence_time"))
+        if not start or start <= _d.now(_tz.utc):
+            return
+        seen = {m.get("key") for b in event.get("bookmakers") or [] for m in b.get("markets") or []}
+        seen &= set(_BM_MARKETS)
+        if not seen:
+            return
+        found = _el_find(event)
+        date_str = start.astimezone(ZoneInfo("America/Toronto")).date().isoformat()
+        with _EL_LOCK:
+            rows = _el_rows(date_str)          # raises on a failed read: nothing is overwritten
+            detail = (rows[0].get("detail") if rows else None) or {}
+            events = detail.setdefault("events", {})
+            old = list((events.get(str(event.get("id"))) or {}).get("plays") or [])
+            now_ids = {(p["name"], p["key"], p["side"], p["line"]) for p in found}
+            for p in old:
+                if p.get("key") in seen:
+                    p["gone"] = (p["name"], p["key"], p["side"], p["line"]) not in now_ids
+            saved = [p for ev in events.values() for p in ev.get("plays") or []]
+            players = {p["name"].lower() for p in saved}
+            room = _EL_PER_DAY - len(saved)
+            new = []
+            for p in sorted(found, key=lambda p: (-p["share"], -_bm_dec(p["odds"]))):
+                if room > 0 and p["name"].lower() not in players:
+                    players.add(p["name"].lower())
+                    new.append(p)
+                    room -= 1
+            if not old and not new:
+                return
+            events[str(event.get("id"))] = {
+                "start": event.get("commence_time"),
+                "game": f"{event.get('away_team', '')} @ {event.get('home_team', '')}",
+                "plays": old + new}
+            _el_save(date_str, detail)
+    except Exception as exc:
+        print(f"[easy_line] save failed: {exc}")
+
+
+def _el_ticket(play: dict, ev: dict, started: bool) -> dict:
+    o = play["odds"]
+    tag = (f"Other books have {play['middle']:g} · this line is {play['gap']:g} easier"
+           + (" · line no longer offered" if play.get("gone") and not started else ""))
+    return {"board": "Easy Line", "dec": _bm_dec(o), "parlay_odds": o, "locked": started,
+            "share": play["share"], "tag": tag,
+            "legs": [{"key": play["key"], "name": play["name"], "team": ev.get("game", ""), "opp": "",
+                      "market": play["market"], "side": play["side"], "line": play["line"],
+                      "odds": o, "book": play["book"], "started": started}]}
+
+
+def _el_add_stats(dated: list) -> None:
+    """Season, last 5 at home or away, and last 5 vs this team at the same venue."""
+    for before, leg in dated:
+        try:
+            team, logs = _mlb_player(leg["name"], before)
+        except Exception as exc:
+            print(f"[easy_line] stats unavailable for {leg['name']}: {exc}")
+            continue
+        sides = leg["team"].split(" @ ")
+        mine = next((i for i, t in enumerate(sides) if _mlb_same(t, team)), None)
+        if len(sides) != 2 or mine is None:
+            continue
+        venue, other = ("Away", "Home")[mine], sides[1 - mine]
+        leg["team"] = f"{sides[mine]} · {leg['team']}"
+        over = leg["side"] == "OVER"
+        rec = lambda v: (f"{sum((x > leg['line']) if over else (x < leg['line']) for x in v)}/{len(v)}"
+                         if v else "none")
+        leg["stats"] = [["Last 10", rec(_mlb_values(logs, leg["key"])[:10])],
+                        [f"Last 5 {venue}", rec(_mlb_values(logs, leg["key"], venue)[:5])],
+                        [f"Last 5 {venue} vs {other}", rec(_mlb_values(logs, leg["key"], venue, other)[:5])]]
+
+
+def _el_today() -> dict:
+    from datetime import datetime as _d, timezone as _tz
+    now, today = _d.now(_tz.utc), _t3_today()
+    tickets, dated = [], []
+    for row in sorted(_el_rows(), key=lambda r: r.get("date")):
+        day = str(row.get("date"))
+        if day < str(today):
+            continue
+        shown = []
+        for ev in ((row.get("detail") or {}).get("events") or {}).values():
+            start = _bm_dt(ev.get("start"))
+            shown += [_el_ticket(p, ev, bool(start and start <= now)) for p in ev.get("plays") or []]
+        shown.sort(key=lambda t: -t["share"])
+        dated += [(day, t["legs"][0]) for t in shown]
+        if day != str(today):
+            for t in shown:
+                t["tag"] += f" · {day}"
+        tickets += shown
+    _el_add_stats(dated)
+    return {"date": today, "stake": _T3_STAKE, "tickets": tickets,
+            "desc": "One book's line is at least 1 point (and 10%) easier than the middle line of all books, "
+                    "at a price as good as theirs or better. Priced -200 to +150, up to 10 a day, one per "
+                    "player. Locked at game time. Check the line is still there before betting."}
+
+
+def _el_record() -> dict:
+    days, totals, net_total = [], {"WIN": 0, "LOSS": 0, "PUSH": 0, "PENDING": 0}, 0.0
+    today, box = str(_t3_today()), {}
+    for row in _el_rows():
+        date_str, detail = str(row.get("date")), row.get("detail") or {}
+        if date_str > today:
+            continue
+        tickets, changed = [], False
+        for ev in (detail.get("events") or {}).values():
+            for play in ev.get("plays") or []:
+                result, actual = play.get("result"), play.get("actual")
+                if not result:
+                    got = _t3_box_fallback_leg(date_str, play, box)
+                    if got:
+                        result, actual = got[0], got[1]
+                        if date_str < today:
+                            play["result"], play["actual"], changed = result, actual, True
+                result = result if result in totals else "PENDING"
+                ticket = _el_ticket(play, ev, True)
+                ticket["legs"][0].update(result=result, actual=actual)
+                net = {"WIN": round(_T3_STAKE * (ticket["dec"] - 1), 2), "LOSS": -_T3_STAKE,
+                       "PUSH": 0.0, "PENDING": None}[result]
+                totals[result] += 1
+                net_total += net or 0.0
+                tickets.append(dict(ticket, result=result, net=net))
+        if changed:
+            with _EL_LOCK:
+                _el_save(date_str, detail)
+        if tickets:
+            tickets.sort(key=lambda t: -t["share"])
+            days.append({"date": date_str, "tickets": tickets})
+    decided = totals["WIN"] + totals["LOSS"]
+    return {"kind": "easy", "stake": _T3_STAKE, "wins": totals["WIN"], "losses": totals["LOSS"],
+            "pushes": totals["PUSH"], "pending": totals["PENDING"], "net": round(net_total, 2),
+            "roi": round(net_total / (_T3_STAKE * decided) * 100, 1) if decided else 0.0,
+            "days": days}
+
+
+# ─── Team Warriors (own record) ─────────────────────────────────────────────
+# Home Warrior / Road Warrior: hit the line in 8+ of his last 10 games at
+# tonight's venue, at a price of -150 to +400. Read from the odds a run already
+# pulls (alternate lines included), saved before the game, never changed after.
+_WR_CAT = "__team_warriors__"
+_WR_MIN_HITS = 8
+_WR_ODDS = (-150, 400)
+_WR_BUF: dict = {}
+_WR_STATE = {"last": 0.0, "running": False}
+_WR_LOCK = __import__("threading").Lock()
+
+
+def _wr_feed(event) -> None:
+    """Keep the best price per player / market / line / side; work happens later."""
+    try:
+        from datetime import datetime as _d, timezone as _tz
+        start = _bm_dt((event or {}).get("commence_time"))
+        if not start or start <= _d.now(_tz.utc):
+            return
+        quotes = {}
+        for book in event.get("bookmakers") or []:
+            slug = _mlb_slug(book.get("key") or book.get("title") or "")
+            if slug not in _BM_NAMES:
+                continue
+            for market in book.get("markets") or []:
+                key = str(market.get("key") or "").replace("_alternate", "")
+                if key not in _BM_MARKETS:
+                    continue
+                for oc in market.get("outcomes") or []:
+                    side = str(oc.get("name") or "").upper()
+                    name = str(oc.get("description") or "").strip()
+                    try:
+                        line, price = float(oc.get("point")), int(float(oc.get("price")))
+                    except (TypeError, ValueError):
+                        continue
+                    if side in ("OVER", "UNDER") and name and price >= -1000 and abs(price) >= 100:
+                        q = (name, key, line, side)
+                        if q not in quotes or _bm_dec(price) > _bm_dec(quotes[q][0]):
+                            quotes[q] = (price, _BM_NAMES[slug])
+        if not quotes:
+            return
+        with _WR_LOCK:
+            ev = _WR_BUF.setdefault(str(event.get("id")), {
+                "start": event.get("commence_time"),
+                "game": f"{event.get('away_team', '')} @ {event.get('home_team', '')}", "q": {}})
+            for q, v in quotes.items():
+                if q not in ev["q"] or _bm_dec(v[0]) > _bm_dec(ev["q"][q][0]):
+                    ev["q"][q] = v
+            _WR_STATE["last"] = time.time()
+            if not _WR_STATE["running"]:
+                _WR_STATE["running"] = True
+                __import__("threading").Thread(target=_wr_loop, daemon=True, name="warriors").start()
+    except Exception as exc:
+        print(f"[warriors] odds read failed: {exc!r}")
+
+
+def _wr_loop() -> None:
+    while True:
+        while time.time() - _WR_STATE["last"] < 45:      # wait for the run's odds to settle
+            time.sleep(5)
+        with _WR_LOCK:
+            batch = dict(_WR_BUF)
+            _WR_BUF.clear()
+            if not batch:
+                _WR_STATE["running"] = False
+                return
+        try:
+            _wr_build(batch)
+        except Exception as exc:
+            print(f"[warriors] build failed: {exc!r}")
+
+
+def _wr_rows(date_str: str = "", cat: str = "") -> list:
+    q = {"app": f"eq.{_T3_APP}", "category": f"eq.{cat or _WR_CAT}", "side": "eq.ALL", "select": "date,detail"}
+    if date_str:
+        q["date"] = f"eq.{date_str}"
+    return list(_t3_iter(q, page=5))
+
+
+def _wr_build(batch: dict) -> None:
+    from concurrent.futures import ThreadPoolExecutor
+    from datetime import datetime as _d, timezone as _tz
+    from zoneinfo import ZoneInfo
+    want = {}                                    # (player, date, game, start) -> quotes
+    for ev in batch.values():
+        start = _bm_dt(ev["start"])
+        day = start.astimezone(ZoneInfo("America/Toronto")).date().isoformat()
+        for (name, key, line, side), (price, book) in ev["q"].items():
+            want.setdefault((name, day, ev["game"], ev["start"]), []).append((key, line, side, price, book))
+
+    def best(item):
+        (name, day, game, start), quotes = item
+        try:
+            team, logs = _mlb_player(name, day)
+        except Exception as exc:
+            print(f"[warriors] logs unavailable for {name}: {exc!r}")
+            return []
+        sides = game.split(" @ ")
+        mine = next((i for i, t in enumerate(sides) if _mlb_same(t, team)), None)
+        if mine is None or len(sides) != 2:
+            return []
+        venue, other = ("Away", "Home")[mine], sides[1 - mine]
+        where = "home" if venue == "Home" else "road"
+        warriors, streaks = [], []
+        for key, line, side, price, book in quotes:
+            common = {"name": name, "key": key, "market": _BM_MARKETS[key], "side": side, "line": line,
+                      "odds": price, "book": book, "venue": venue, "team": team, "game": game, "start": start}
+            won = lambda v: sum((x > line) if side == "OVER" else (x < line) for x in v)
+            last = _mlb_values(logs, key, venue)[:10]
+            if _WR_ODDS[0] <= price <= _WR_ODDS[1] and len(last) == 10 and won(last) >= _WR_MIN_HITS:
+                hits = won(last)
+                score = round(hits / 10 * _bm_dec(price), 4)
+                warriors.append(dict(common, score=score,
+                                     board="Home Warrior" if venue == "Home" else "Road Warrior",
+                                     tag=f"Hit this in {hits} of his last 10 {where} games",
+                                     stats=[[f"Last 10 {where}", f"{hits}/10"],
+                                            [f"Avg last 10 {where}", f"{sum(last) / 10:.1f}"]]))
+            versus = _mlb_values(logs, key, venue, other)
+            if len(versus) >= 2 and won(versus) == len(versus):
+                n = len(versus)
+                score = round(n + min(_bm_dec(price), 10) / 100, 4)
+                streaks.append(dict(common, score=score, board="Streak vs Opponent",
+                                    tag=f"Hit this in all {n} games vs {other} on the {where if where == 'road' else 'home'} side",
+                                    stats=[[f"{where.title()} vs {other}", f"{n}/{n}"]]))
+        return [(cat, day, max(found, key=lambda p: (p["score"], _bm_dec(p["odds"]))))
+                for cat, found in ((_WR_CAT, warriors), (_ST_CAT, streaks)) if found]
+
+    with ThreadPoolExecutor(max_workers=6) as pool:
+        picks = [x for found in pool.map(best, want.items()) for x in found]
+    for cat, day in sorted({(c, d) for c, d, _ in picks}):
+        rows = _wr_rows(day, cat)                # raises on a failed read: nothing is overwritten
+        detail = (rows[0].get("detail") if rows else None) or {}
+        plays = list(detail.get("plays") or [])
+        have = {p["name"].lower() for p in plays}
+        now = _d.now(_tz.utc)
+        new = [p for c, d, p in picks if (c, d) == (cat, day) and p["name"].lower() not in have
+               and _bm_dt(p["start"]) > now]
+        if new:
+            _t3_upsert([{"app": _T3_APP, "date": day, "category": cat, "side": "ALL",
+                         "wins": 0, "losses": 0, "locked": False, "detail": {"plays": plays + new}}])
+            print(f"[warriors] saved {len(new)} new {cat} plays for {day}")
+
+
+def _wr_ticket(p: dict, started: bool) -> dict:
+    return {"board": p["board"], "dec": _bm_dec(p["odds"]), "parlay_odds": p["odds"], "locked": started,
+            "score": p["score"], "tag": p["tag"],
+            "legs": [{"key": p["key"], "name": p["name"], "team": p["game"], "opp": "",
+                      "market": p["market"], "side": p["side"], "line": p["line"], "odds": p["odds"],
+                      "book": p["book"], "started": started, "stats": p["stats"]}]}
+
+
+def _wr_today(cat: str = "") -> dict:
+    from datetime import datetime as _d, timezone as _tz
+    now, today = _d.now(_tz.utc), str(_t3_today())
+    tickets = []
+    for row in sorted(_wr_rows(cat=cat), key=lambda r: str(r.get("date"))):
+        day = str(row.get("date"))
+        if day < today:
+            continue
+        plays = (row.get("detail") or {}).get("plays") or []
+        if day == today:                         # injured players drop off until their game starts
+            keep = _t3_drop_injured({"w": [dict(p, team=p.get("abbr") or "") for p in plays]}, today)["w"]
+            names = {p["name"] for p in keep}
+            plays = [p for p in plays if p["name"] in names]
+        for p in sorted(plays, key=lambda p: -p["score"]):
+            start = _bm_dt(p.get("start"))
+            t = _wr_ticket(p, bool(start and start <= now))
+            t["day"] = day
+            if day != today:
+                t["tag"] += f" · {day}"
+            tickets.append(t)
+    return {"date": today, "stake": _T3_STAKE, "tickets": tickets,
+            "desc": ("Perfect against today's opponent at today's venue (home or road), 2 or more games, "
+                     "priced -1000 or longer. Read from the automatic price checks and locked at game time."
+                     if cat == _ST_CAT else "") or ("Home and Road Warriors: hit the line in at least 8 of their last 10 home games (when "
+                     "playing at home) or road games (when away), priced -150 to +400. Best price for the hit "
+                     "rate first. Read from the automatic price checks before each game and locked at game time."
+                     + (" Still checking players now; reopen in a minute." if _WR_STATE["running"] else ""))}
+
+
+def _wr_record(cat: str = "") -> dict:
+    days, today, box = [], str(_t3_today()), {}
+    for row in sorted(_wr_rows(cat=cat), key=lambda r: str(r.get("date")), reverse=True):
+        date_str, detail = str(row.get("date")), row.get("detail") or {}
+        if date_str > today:
+            continue
+        tickets, changed = [], False
+        for play in sorted(detail.get("plays") or [], key=lambda p: -p["score"]):
+            result, actual = play.get("result"), play.get("actual")
+            if not result:
+                got = _t3_box_fallback_leg(date_str, play, box)
+                if got:
+                    result, actual = got[0], got[1]
+                    if date_str < today:
+                        play["result"], play["actual"], changed = result, actual, True
+            result = result if result in ("WIN", "LOSS", "PUSH") else "PENDING"
+            ticket = _wr_ticket(play, True)
+            ticket["legs"][0].update(result=result, actual=actual)
+            net = {"WIN": round(_T3_STAKE * (ticket["dec"] - 1), 2), "LOSS": -_T3_STAKE,
+                   "PUSH": 0.0, "PENDING": None}[result]
+            tickets.append(dict(ticket, result=result, net=net))
+        if changed:
+            _t3_upsert([{"app": _T3_APP, "date": date_str, "category": cat or _WR_CAT, "side": "ALL",
+                         "wins": 0, "losses": 0, "locked": False, "detail": detail}])
+        if tickets:
+            days.append({"date": date_str, "tickets": tickets})
+    return {"kind": "streaks" if cat == _ST_CAT else "warriors", "stake": _T3_STAKE, "days": days}
+
+
+def _wr_view(out: dict, side: str = "") -> dict:
+    """Top 10 Overs and Top 10 Unders for each day, or one side only."""
+    side = str(side or "").upper()
+    sides = (side,) if side in ("OVER", "UNDER") else ("OVER", "UNDER")
+
+    def pick(tickets):
+        keep = [t for s in sides for t in [t for t in tickets if t["legs"][0]["side"] == s][:10]]
+        return sorted(keep, key=lambda t: -t["score"])
+    out = dict(out)
+    if "tickets" in out:
+        by_day = {}
+        for t in out["tickets"]:
+            by_day.setdefault(t.get("day"), []).append(t)
+        out["tickets"] = [t for day in by_day.values() for t in pick(day)]
+    if "days" in out:
+        out["days"] = [dict(d, tickets=pick(d["tickets"])) for d in out["days"] if pick(d["tickets"])]
+        done = [t for d in out["days"] for t in d["tickets"]]
+        w, l, pu, pe = (sum(t.get("result") == r for t in done) for r in ("WIN", "LOSS", "PUSH", "PENDING"))
+        net = sum(t.get("net") or 0.0 for t in done)
+        out.update(wins=w, losses=l, pushes=pu, pending=pe, net=round(net, 2),
+                   roi=round(net / (_T3_STAKE * (w + l)) * 100, 1) if w + l else 0.0)
+    return out
+
+
 def _ea_api_routes(app_obj):
     import asyncio as _ea_aio
     async def _run(fn, *a):
         return await _ea_aio.to_thread(fn, *a)
 
-    @app_obj.get("/api/edge-angles/{kind}")
-    async def ea_today(kind: str):
+    def _serve(kind, record, legs, side):
+        if kind == "mistakes":
+            return (_bm_record if record else _bm_today)(legs, side)
+        if kind == "easy":
+            return _side_view((_el_record if record else _el_today)(), side)
+        if kind in ("warriors", "streaks"):
+            cat = _ST_CAT if kind == "streaks" else _WR_CAT
+            return _wr_view((_wr_record if record else _wr_today)(cat), side)
+        if record:
+            return _ea_record(kind)
         if kind == "fade":
-            return await _run(_ea_build_fade, True)
-        if kind == 'stacks': return await _run(_ea_build_stacks, True)
-        if kind == 'rest_alt': return await _run(_ea_build_rest_alt, True)
+            return _ea_build_fade(True)
+        if kind == "stacks":
+            return _ea_build_stacks(True)
+        if kind == "rest_alt":
+            return _ea_build_rest_alt(True)
         raise HTTPException(status_code=404, detail="Unknown angle")
 
+    @app_obj.get("/api/edge-angles/{kind}")
+    async def ea_today(kind: str, legs: int = 1, side: str = ""):
+        return await _run(_serve, kind, False, legs, side)
+
     @app_obj.get("/api/edge-angles/{kind}/record")
-    async def ea_rec(kind: str):
-        return await _run(_ea_record, kind)
+    async def ea_rec(kind: str, legs: int = 1, side: str = ""):
+        return await _run(_serve, kind, True, legs, side)
 
     @app_obj.post("/api/edge-angles/{kind}/results")
-    async def ea_res(kind: str):
-        await _run(_t3_history)
-        return await _run(_ea_record, kind)
+    async def ea_res(kind: str, legs: int = 1, side: str = ""):
+        if kind in ("fade", "stacks", "rest_alt"):
+            await _run(_t3_history)
+        return await _run(_serve, kind, True, legs, side)
 
 _EA_UI = r"""
 <style>
@@ -24635,14 +25689,38 @@ _EA_UI = r"""
     <div class="ea-tabs">
       <button type="button" class="ea-tab on" id="eaTabToday" onclick="eaTab('today')">Today&#39;s Plays</button>
       <button type="button" class="ea-tab" id="eaTabRec" onclick="eaTab('record')">Record</button>
+      <span id="eaMode" style="display:none;gap:4px;background:#0b1220;padding:3px;border-radius:999px;border:1px solid #1e293b">
+        <button type="button" class="ea-tab on" id="eaLeg1" onclick="eaLegs(1)">Singles</button>
+        <button type="button" class="ea-tab" id="eaLeg2" onclick="eaLegs(2)">2-Leg Parlays</button>
+      </span>
       <button type="button" class="ea-resbtn" id="eaResBtn" onclick="eaGetResults()">Get Results</button>
+      <div id="eaSide" style="display:none;gap:8px;flex-wrap:wrap;width:100%">
+        <button type="button" class="ea-tab on" id="eaSideAll" onclick="eaSides('')">All</button>
+        <button type="button" class="ea-tab" id="eaSideOVER" onclick="eaSides('OVER')">Top 10 Overs</button>
+        <button type="button" class="ea-tab" id="eaSideUNDER" onclick="eaSides('UNDER')">Top 10 Unders</button>
+      </div>
     </div>
     <div class="ea-body" id="eaBody"></div>
   </div>
 </div>
 <script>
 (function(){
-var EA={kind:'fade',tab:'today',data:null};
+var EA={kind:'fade',tab:'today',data:null,legs:1,side:''};
+function sided(){return ['mistakes','easy','warriors','streaks'].indexOf(EA.kind)>=0;}
+function legQ(){
+  if(!sided())return '';
+  var q=[];if(EA.kind==='mistakes'&&EA.legs===2)q.push('legs=2');if(EA.side)q.push('side='+EA.side);
+  return q.length?'?'+q.join('&'):'';
+}
+function legBtns(){
+  document.getElementById('eaMode').style.display=EA.kind==='mistakes'?'inline-flex':'none';
+  [1,2].forEach(function(n){document.getElementById('eaLeg'+n).classList.toggle('on',EA.legs===n);});
+  document.getElementById('eaSide').style.display=sided()?'flex':'none';
+  ['','OVER','UNDER'].forEach(function(v){document.getElementById('eaSide'+(v||'All')).classList.toggle('on',EA.side===v);});
+}
+window.eaLegs=function(n){EA.legs=n;legBtns();load();};
+window.eaSides=function(v){EA.side=v;legBtns();load();};
+window.openWarriors=function(side){window.openEdgeAngle('warriors','Team Warriors');if(side)window.eaSides(side);};
 function esc(s){return String(s==null?'':s).replace(/[&<>"']/g,function(c){return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c];});}
 function odds(o){return o==null?'—':(Number(o)>0?'+'+Number(o):String(o));}
 function money(n){var v=Number(n)||0;return (v<0?'-':'')+'$'+Math.abs(v).toFixed(2);}
@@ -24650,7 +25728,7 @@ function legsTbl(legs,graded){
   return '<table class="ea-legs">'+(legs||[]).map(function(l){
     var pl=(typeof window.mpaPlBtn==='function')?window.mpaPlBtn(l):'<b>'+esc(l.name)+'</b>';
     var res=graded?'<td class="r"><span class="ea-res ea-'+esc(l.result||'PENDING')+'">'+esc(l.result||'PENDING')+'</span>'+(l.actual!=null?'<div class="ea-sub">actual '+esc(l.actual)+'</div>':'')+'</td>':'';
-    return '<tr><td><div>'+pl+(l.started&&!graded?' <span style="font-size:.66rem;color:#fbbf24;font-weight:800">STARTED</span>':'')+'</div><div class="ea-sub">'+esc(l.team||'')+(l.opp?' vs '+esc(l.opp):'')+'</div></td>'
+    return '<tr><td><div>'+pl+(l.started&&!graded?' <span style="font-size:.66rem;color:#fbbf24;font-weight:800">STARTED</span>':'')+'</div><div class="ea-sub">'+esc(l.team||'')+(l.opp?' vs '+esc(l.opp):'')+'</div>'+((l.stats||[]).length?'<div class="ea-sub">'+l.stats.map(function(x){return esc(x[0])+': <b>'+esc(x[1])+'</b>';}).join(' &middot; ')+'</div>':'')+'</td>'
       +'<td>'+esc(l.market||'')+' <b>'+esc(String(l.side||'').charAt(0))+' '+esc(l.line==null?'':l.line)+'</b></td>'
       +'<td class="r">'+esc(odds(l.odds))+'<div class="ea-sub">'+esc(l.book||'')+'</div></td>'+res+'</tr>';
   }).join('')+'</table>';
@@ -24719,12 +25797,13 @@ function paint(){
 function load(){
   var body=document.getElementById('eaBody');if(body)body.innerHTML='<div style="padding:24px;text-align:center;color:#94a3b8">Loading...</div>';
   if(window.MPA_BANK&&window.MPA_BANK.register)window.MPA_BANK.register('ea_'+EA.kind,paint);
-  var url='/api/edge-angles/'+encodeURIComponent(EA.kind)+(EA.tab==='record'?'/record':'');
-  fetch(url,{credentials:'include',cache:'no-store'}).then(function(r){return r.json();}).then(function(d){EA.data=d;paint();})
+  var url='/api/edge-angles/'+encodeURIComponent(EA.kind)+(EA.tab==='record'?'/record':'')+legQ();
+  EA.url=url;
+  fetch(url,{credentials:'include',cache:'no-store'}).then(function(r){return r.json();}).then(function(d){if(EA.url!==url)return;EA.data=d;paint();})
     .catch(function(){if(body)body.innerHTML='<div class="ea-card" style="color:#f87171">Could not load data.</div>';});
 }
 window.openEdgeAngle=function(kind,title){
-  EA.kind=kind;EA.tab='today';
+  EA.kind=kind;EA.tab='today';EA.legs=1;EA.side='';legBtns();
   var t=document.getElementById('eaTitle');if(t)t.textContent=title||kind;
   document.getElementById('eaTabToday').classList.add('on');
   document.getElementById('eaTabRec').classList.remove('on');
@@ -24740,7 +25819,7 @@ window.eaTab=function(tb){
 };
 window.eaGetResults=function(){
   var btn=document.getElementById('eaResBtn');if(btn){btn.disabled=true;btn.textContent='Grading...';}
-  fetch('/api/edge-angles/'+encodeURIComponent(EA.kind)+'/results',{method:'POST',credentials:'include',cache:'no-store'})
+  fetch('/api/edge-angles/'+encodeURIComponent(EA.kind)+'/results'+legQ(),{method:'POST',credentials:'include',cache:'no-store'})
     .then(function(r){return r.json();}).then(function(d){EA.tab='record';EA.data=d;document.getElementById('eaTabToday').classList.remove('on');document.getElementById('eaTabRec').classList.add('on');paint();})
     .finally(function(){if(btn){btn.disabled=false;btn.textContent='Get Results';}});
 };
@@ -25020,7 +26099,7 @@ def _dmp_build(mode: str = "1", capture: bool = True) -> dict:
         if ent and _t3_time.time() - ent[0] < 90:
             tb = ent[1]
         else:
-            tb = _t3_today_boards(today)
+            tb = _x_today_boards(today)
             _DW_CACHE.clear()
             _DW_CACHE[today] = (_t3_time.time(), tb)
 
@@ -26130,7 +27209,7 @@ def _slg_build(scope: str = "dow", sort_by: str = "roi", capture: bool = True, r
         if hit and now - hit[0] < _SLG_TTL:
             return hit[1]
 
-    tb = _t3_today_boards(today) or {}
+    tb = _x_today_boards(today) or {}
     _raw_bq = _nba_read_book_quotes(today) or {}
     day_quotes = (_raw_bq.get("quotes") if isinstance(_raw_bq, dict) and isinstance(_raw_bq.get("quotes"), dict) else _raw_bq) or {}
     top_by_size = _slg_top3_cats(scope, today, sort_by)
@@ -28810,3 +29889,43 @@ def _px_menu(html: str, after: str) -> str:
 _HTML = _HTML.replace("</head>", _PX_HEAD + "</head>", 1)
 _HTML = _mlb_html_body(_HTML, _PX_UI)
 _HTML = _px_menu(_HTML, "openTopDog")
+
+
+def _mlb_menu_extras(html: str) -> str:
+    """New boards in the menu; Closing Line Value and Phone Alerts at the bottom of Tools."""
+    import re as _re
+    button = lambda color, call, label: (
+        f'\n      <button type="button" role="menuitem" class="mlb-menu-item" style="--c:{color}" '
+        f'onclick="_mlbNavGo(function(){{_mlbOvClose();{call};}})">{label}</button>')
+    moved = []
+    for function in ("openClv", "openAlerts"):
+        pattern = r"\n?<button[^<>]*" + function + r"\b[^<>]*>[^<]*</button>"
+        found = _re.search(pattern, html)
+        if found:
+            moved.append(found[0].strip())
+            html = _re.sub(pattern, "", html)
+
+    def after(source, match, extra):
+        m = _re.search(match, source)
+        return source[:m.end()] + extra + source[m.end():] if m else source
+    html = after(html, r'<div class="mlb-menu-head banks"[^>]*>[^<]*</div>',
+                 button("#f59e0b", "openWarriors()", "&#9876;&#65039; Team Warriors"))
+    html = after(html, r'<button[^<>]*openTopDog\b[^<>]*>[^<]*</button>',
+                 button("#f59e0b", "openEdgeAngle(&#39;mistakes&#39;,&#39;Book Mistakes&#39;)", "&#128270; Book Mistakes")
+                 + button("#f59e0b", "openEdgeAngle(&#39;easy&#39;,&#39;Easy Line Plays&#39;)", "&#127919; Easy Line Plays")
+                 + button("#ef4444", "openEdgeAngle(&#39;fade&#39;,&#39;Fade the Public&#39;)", "&#128293; Fade the Public")
+                 + button("#8b5cf6", "openEdgeAngle(&#39;stacks&#39;,&#39;Correlated Stacks (2-Leg Same-Team)&#39;)", "&#128279; Correlated Stacks"))
+    html = after(html, r'<div class="mlb-menu-head boards"[^>]*>[^<]*</div>',
+                 button("#e11d48", "openEdgeAngle(&#39;streaks&#39;,&#39;Streaks vs Opponent (Home/Away)&#39;)",
+                        "&#128293; Streaks vs Opponent (Home/Away)"))
+    last = _re.search(r"<button[^<>]*>[^<]*Perfect Parlay</button>",
+                      html[html.index('class="mlb-menu-head tools"'):])
+    if last:
+        at = html.index('class="mlb-menu-head tools"') + last.end()
+        html = html[:at] + "".join("\n      " + b for b in moved) + html[at:]
+    else:
+        html = after(html, r'<div class="mlb-menu-head tools"[^>]*>[^<]*</div>', "".join("\n      " + b for b in moved))
+    return html
+
+
+_HTML = _mlb_menu_extras(_HTML)
