@@ -25638,6 +25638,42 @@ def _wr_view(out: dict, side: str = "") -> dict:
     return out
 
 
+def _wr_legs(out: dict, legs: int = 1) -> dict:
+    """2-leg parlays from the list shown: same day, two different players."""
+    if legs != 2:
+        return out
+
+    def pairs(tickets, day):
+        made = _bm_pairs([dict(t, fair=1.0) for t in tickets], 2)
+        for p in made:
+            first = next(t for t in tickets if t["legs"][0] is p["legs"][0])
+            where = p["legs"][0]["stats"][0][0] if p["legs"][0].get("stats") else "Last 10"
+            marks = " and ".join(str(l["stats"][0][1]) for l in p["legs"] if l.get("stats"))
+            p["board"] = f"{first['board']} 2-Leg"
+            p["tag"] = f"{where}: {marks}" + (f" · {day}" if day else "")
+            p["score"] = first["score"]
+            p.pop("fair", None)
+        return made
+
+    out = dict(out)
+    if "tickets" in out:
+        by_day = {}
+        for t in out["tickets"]:
+            by_day.setdefault(t.get("day"), []).append(t)
+        out["tickets"] = [p for day, ts in by_day.items()
+                          for p in pairs(ts, day if day != str(out.get("date")) else "")]
+        out["desc"] = "Each parlay joins 2 plays from this list (different players). " + str(out.get("desc") or "")
+    if "days" in out:
+        days = [dict(d, tickets=pairs(d["tickets"], "")) for d in out["days"]]
+        out["days"] = [d for d in days if d["tickets"]]
+        done = [t for d in out["days"] for t in d["tickets"]]
+        w, l, pu, pe = (sum(t.get("result") == r for t in done) for r in ("WIN", "LOSS", "PUSH", "PENDING"))
+        net = sum(t.get("net") or 0.0 for t in done)
+        out.update(wins=w, losses=l, pushes=pu, pending=pe, net=round(net, 2),
+                   roi=round(net / (_T3_STAKE * (w + l)) * 100, 1) if w + l else 0.0)
+    return out
+
+
 def _ea_api_routes(app_obj):
     import asyncio as _ea_aio
     async def _run(fn, *a):
@@ -25650,7 +25686,8 @@ def _ea_api_routes(app_obj):
             return _side_view((_el_record if record else _el_today)(), side)
         if kind in ("warriors", "streaks"):
             cat = _ST_CAT if kind == "streaks" else _WR_CAT
-            return _wr_view((_wr_record if record else _wr_today)(cat), side)
+            out = _wr_view((_wr_record if record else _wr_today)(cat), side)
+            return _wr_legs(out, legs) if kind == "warriors" else out
         if record:
             return _ea_record(kind)
         if kind == "fade":
@@ -25736,7 +25773,7 @@ var EA={kind:'fade',tab:'today',data:null,legs:1,side:''};
 function sided(){return ['mistakes','easy','warriors','streaks'].indexOf(EA.kind)>=0;}
 function legQ(){
   if(!sided())return '';
-  var q=[];if(EA.kind==='mistakes'&&EA.legs===2)q.push('legs=2');if(EA.side)q.push('side='+EA.side);
+  var q=[];if((EA.kind==='mistakes'||EA.kind==='warriors')&&EA.legs===2)q.push('legs=2');if(EA.side)q.push('side='+EA.side);
   return q.length?'?'+q.join('&'):'';
 }
 function legBtns(){
@@ -25744,7 +25781,7 @@ function legBtns(){
   if(W&&L.indexOf(EA.side)<0)EA.side='HOME_OVER';
   ['All','OVER','UNDER'].forEach(function(v){document.getElementById('eaSide'+v).style.display=W?'none':'';});
   L.forEach(function(v){var b=document.getElementById('eaSide'+v);b.style.display=W?'':'none';b.classList.toggle('on',EA.side===v);});
-  document.getElementById('eaMode').style.display=EA.kind==='mistakes'?'inline-flex':'none';
+  document.getElementById('eaMode').style.display=(EA.kind==='mistakes'||EA.kind==='warriors')?'inline-flex':'none';
   [1,2].forEach(function(n){document.getElementById('eaLeg'+n).classList.toggle('on',EA.legs===n);});
   document.getElementById('eaSide').style.display=sided()?'flex':'none';
   ['','OVER','UNDER'].forEach(function(v){document.getElementById('eaSide'+(v||'All')).classList.toggle('on',EA.side===v);});
