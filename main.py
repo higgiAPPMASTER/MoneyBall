@@ -25455,6 +25455,10 @@ def _wr_loop() -> None:
             _wr_build(batch)
         except Exception as exc:
             print(f"[warriors] build failed: {exc!r}")
+        try:
+            _gs_run(str(_t3_today()))          # sims follow every picks run, no button needed
+        except Exception as exc:
+            print(f"[game sim] auto run failed: {exc!r}")
 
 
 def _wr_rows(date_str: str = "", cat: str = "") -> list:
@@ -25509,9 +25513,10 @@ def _wr_build(batch: dict) -> None:
                 streaks.append(dict(common, score=score, board="Streak vs Opponent",
                                     tag=f"Hit this in all {n} games vs {other} on the {where} side",
                                     stats=[[f"{where.title()} vs {other}", f"{n}/{n}"]]))
+        funnels, leaders = _fx_player(name, team, logs, other, quotes, day, game, start, venue)
         out = []
-        for cat, found in ((_WR_CAT, warriors), (_ST_CAT, streaks)):
-            for side in (("OVER", "UNDER") if cat == _WR_CAT else ("",)):
+        for cat, found in ((_WR_CAT, warriors), (_ST_CAT, streaks), (_FN_CAT, funnels), (_LD_CAT, leaders)):
+            for side in (("OVER", "UNDER") if cat != _ST_CAT else ("",)):
                 pool_ = [p for p in found if not side or p["side"] == side]
                 if pool_:
                     out.append((cat, day, max(pool_, key=lambda p: (p["score"], _bm_dec(p["odds"])))))
@@ -25523,7 +25528,7 @@ def _wr_build(batch: dict) -> None:
         rows = _wr_rows(day, cat)                # raises on a failed read: nothing is overwritten
         detail = (rows[0].get("detail") if rows else None) or {}
         plays = list(detail.get("plays") or [])
-        key_ = lambda p: (p["name"].lower(), p["side"] if cat == _WR_CAT else "")
+        key_ = lambda p: (p["name"].lower(), p["side"] if cat != _ST_CAT else "")
         have = {key_(p) for p in plays}
         now = _d.now(_tz.utc)
         new = [p for c, d, p in picks if (c, d) == (cat, day) and key_(p) not in have
@@ -25563,7 +25568,7 @@ def _wr_today(cat: str = "") -> dict:
                 t["tag"] += f" · {day}"
             tickets.append(t)
     return {"date": today, "stake": _T3_STAKE, "tickets": tickets,
-            "desc": ("Perfect against today's opponent at today's venue (home or road), 2 or more games, "
+            "desc": _FX_DESC.get(cat) or ("Perfect against today's opponent at today's venue (home or road), 2 or more games, "
                      "priced -1000 or longer. Read from the automatic price checks and locked at game time."
                      if cat == _ST_CAT else "") or ("Warriors (Overs) and Duds (Unders): hit the line in at least 8 of their last 10 home games (when "
                      "playing at home) or away games (when away), priced -150 to +400. Best price for the hit "
@@ -25597,7 +25602,7 @@ def _wr_record(cat: str = "") -> dict:
                          "wins": 0, "losses": 0, "locked": False, "detail": detail}])
         if tickets:
             days.append({"date": date_str, "tickets": tickets})
-    return {"kind": "streaks" if cat == _ST_CAT else "warriors", "stake": _T3_STAKE, "days": days}
+    return {"kind": {_ST_CAT: "streaks", _FN_CAT: "funnels", _LD_CAT: "leaders"}.get(cat, "warriors"), "stake": _T3_STAKE, "days": days}
 
 
 def _wr_view(out: dict, side: str = "") -> dict:
@@ -25688,6 +25693,9 @@ def _ea_api_routes(app_obj):
             cat = _ST_CAT if kind == "streaks" else _WR_CAT
             out = _wr_view((_wr_record if record else _wr_today)(cat), side)
             return _wr_legs(out, legs) if kind == "warriors" else out
+        if kind in ("funnels", "leaders"):
+            cat = _FN_CAT if kind == "funnels" else _LD_CAT
+            return _wr_view((_wr_record if record else _wr_today)(cat), side)
         if record:
             return _ea_record(kind)
         if kind == "fade":
@@ -25770,7 +25778,7 @@ _EA_UI = r"""
 <script>
 (function(){
 var EA={kind:'fade',tab:'today',data:null,legs:1,side:''};
-function sided(){return ['mistakes','easy','warriors','streaks'].indexOf(EA.kind)>=0;}
+function sided(){return ['mistakes','easy','warriors','streaks','funnels','leaders'].indexOf(EA.kind)>=0;}
 function legQ(){
   if(!sided())return '';
   var q=[];if((EA.kind==='mistakes'||EA.kind==='warriors')&&EA.legs===2)q.push('legs=2');if(EA.side)q.push('side='+EA.side);
@@ -31237,7 +31245,9 @@ def _rr_specs() -> list:
              [f"/api/consensus-plays/record#side={side}&top=10&legs=2&from=2026-12-01"]) for side, tab in sides]
     out += [("Top Dogs - 2-Leg Parlays", ["/api/top-dog/record#legs=2&from=2026-12-01"])]
     out += [("Fade the Public", [angle + "fade/record"]), ("Correlated Stacks", [angle + "stacks/record"]),
-            ("Easy Line Plays", [angle + "easy/record"])]
+            ("Easy Line Plays", [angle + "easy/record"]),
+            ("League Leaders vs Team - Under picks", [angle + "leaders/record?side=UNDER"]),
+            ("League Leaders vs Team - Over leans", [angle + "leaders/record?side=OVER"])]
     out += [(f"Easy Line Plays - {tab}", [f"{angle}easy/record?side={side}"]) for side, tab in sides[1:]]
     out += [(f"Book Mistakes - {mode}, {tab}", [f"{angle}mistakes/record?legs={n}{query}"])
             for n, mode in ((1, "Singles"), (2, "2-Leg Parlays"))
@@ -31794,3 +31804,476 @@ def _rr_add_page(page: str) -> str:
 
 
 _HTML = _rr_add_page(_HTML)
+
+
+# ===== Funnels and League Leaders vs Team (own records) =====
+# Fed by the same pregame price checks as Streaks; saved before the game.
+_FN_CAT = "__funnels__"
+_LD_CAT = "__league_leaders__"
+_FX_DESC = {
+    _FN_CAT: ("Overs: the opponent is one of the 10 teams allowing the most of this stat per game, the player went "
+              "over in 4 of his last 5 and in 3 of his last 5 against that team. Unders are the reverse, against "
+              "the 10 teams allowing the least. Top 10 per side, real sportsbook lines, locked at game time."),
+    _LD_CAT: ("Top 30 league leaders per game in Hits, Total Bases and H+R+RBI. Under pick: season average and "
+              "average against this opponent are both below the line. Over lean: both above (tracked apart, "
+              "not a recommendation). Real sportsbook lines, locked at game time."),
+}
+# market -> (team stat table, fields added together). Batters face the opponent's pitching,
+# pitchers face the opponent's hitting.
+_FX_STATS = {"batter_hits": ("pitching", ("hits",)), "batter_total_bases": ("pitching", ("totalBases",)),
+             "batter_walks": ("pitching", ("baseOnBalls",)), "batter_runs_scored": ("pitching", ("runs",)),
+             "batter_rbis": ("pitching", ("runs",)), "batter_home_runs": ("pitching", ("homeRuns",)),
+             "batter_hits_runs_rbis": ("pitching", ("hits", "runs", "runs")),
+             "batter_strikeouts": ("pitching", ("strikeOuts",)),
+             "pitcher_strikeouts": ("hitting", ("strikeOuts",)), "pitcher_outs": ("hitting", ("runs",)),
+             "pitcher_earned_runs": ("hitting", ("runs",)), "pitcher_hits_allowed": ("hitting", ("hits",)),
+             "pitcher_walks": ("hitting", ("baseOnBalls",))}
+_FX_LEAD = {"batter_hits": ("hits",), "batter_total_bases": ("totalBases",),
+            "batter_hits_runs_rbis": ("hits", "runs", "rbi")}
+_FX_CACHE: dict = {}
+_FX_LOCK = __import__("threading").RLock()
+
+
+def _fx_get(path: str, **params):
+    res = httpx.get("https://statsapi.mlb.com/api/v1" + path, params=params, timeout=20)
+    res.raise_for_status()
+    return res.json()
+
+
+def _fx_cached(key, make):
+    with _FX_LOCK:
+        hit = _FX_CACHE.get(key)
+        if hit and time.time() - hit[0] < 3600:
+            return hit[1]
+        value = make()
+        _FX_CACHE[key] = (time.time(), value)
+        return value
+
+
+def _fx_teams(group: str, day: str) -> list:
+    """Every team's season totals. Before teams have 15 games, last season is used."""
+    def make():
+        year = int(day[:4])
+        for season in (year, year - 1):
+            stats = _fx_get("/teams/stats", stats="season", group=group, season=season,
+                            sportIds=1, gameType="R").get("stats") or []
+            rows = [(x["team"]["name"], x["stat"]) for x in (stats[0].get("splits") if stats else [])]
+            if len(rows) >= 30 and min(int(st.get("gamesPlayed") or 0) for _, st in rows) >= 15:
+                return rows
+        return []
+    return _fx_cached(("teams", group, day), make)
+
+
+def _fx_opp_tier(market: str, opp: str, day: str) -> str:
+    """'OVER' when the opponent helps overs (top 10), 'UNDER' when it helps unders, else ''."""
+    group, fields = _FX_STATS[market]
+    rows = _fx_teams(group, day)
+    ranked = sorted(rows, key=lambda r: sum(float(r[1].get(f) or 0) for f in fields) / int(r[1]["gamesPlayed"]),
+                    reverse=market != "pitcher_outs")     # a high-scoring lineup cuts a starter short
+    names = [r[0] for r in ranked]
+    at = next((i for i, n in enumerate(names) if _mlb_same(n, opp)), None)
+    if at is None:
+        return ""
+    return "OVER" if at < 10 else "UNDER" if at >= len(names) - 10 else ""
+
+
+def _fx_leaders(market: str, day: str) -> dict:
+    """{player name: season per game} for the top 30 qualified hitters."""
+    def make():
+        year = int(day[:4])
+        for season in (year, year - 1):
+            stats = _fx_get("/stats", stats="season", group="hitting", season=season, sportIds=1,
+                            playerPool="qualified", limit=400, gameType="R").get("stats") or []
+            rows = []
+            for x in (stats[0].get("splits") if stats else []):
+                games = int(x["stat"].get("gamesPlayed") or 0)
+                if games >= 15:
+                    total = sum(float(x["stat"].get(f) or 0) for f in _FX_LEAD[market])
+                    rows.append((total / games, _t3_name(x["player"]["fullName"])))
+            if len(rows) >= 30:
+                return {name: avg for avg, name in sorted(rows, reverse=True)[:30]}
+        return {}
+    return _fx_cached(("leaders", market, day), make)
+
+
+def _fx_player(name, team, logs, opp, quotes, day, game, start, venue):
+    funnels, leaders = [], []
+    try:
+        for key, line, side, price, book in quotes:
+            common = {"name": name, "key": key, "market": _BM_MARKETS[key], "side": side, "line": line,
+                      "odds": price, "book": book, "venue": venue, "team": team, "game": game, "start": start}
+            won = lambda v: sum((x > line) if side == "OVER" else (x < line) for x in v)
+            last = _mlb_values(logs, key)[:5]
+            versus = _mlb_values(logs, key, "", opp)[:5]
+            if (len(last) == 5 and len(versus) >= 3 and won(last) >= 4 and won(versus) >= 3
+                    and _fx_opp_tier(key, opp, day) == side):
+                a, b = won(last), f"{won(versus)}/{len(versus)}"
+                funnels.append(dict(common, board="Funnel",
+                                    score=round((a / 5 + won(versus) / len(versus)) / 2 * _bm_dec(price), 4),
+                                    tag=f"{a}/5 last 5, {b} vs {opp}",
+                                    stats=[["Last 5", f"{a}/5"], [f"vs {opp}", b]]))
+            if key in _FX_LEAD:
+                season = _fx_leaders(key, day).get(_t3_name(name))
+                meets = _mlb_values(logs, key, "", opp)
+                if season is None or len(meets) < 3:
+                    continue
+                vs_avg = sum(meets) / len(meets)
+                if (season < line and vs_avg < line) if side == "UNDER" else (season > line and vs_avg > line):
+                    leaders.append(dict(common, board="League Leader " + ("Under pick" if side == "UNDER" else "Over lean"),
+                                        score=round(abs(vs_avg - line) + abs(season - line), 4),
+                                        tag=f"Season {season:.2f} a game, {vs_avg:.2f} vs {opp}, line {line}",
+                                        stats=[["Season per game", f"{season:.2f}"],
+                                               [f"vs {opp} ({len(meets)})", f"{vs_avg:.2f}"]]))
+    except Exception as exc:
+        print(f"[funnels] {name} skipped: {exc!r}")
+    return funnels, leaders
+
+
+# ===== 10K Game Simulator (own record; never touches the Game Predictor) =====
+_GS_APP, _GS_CAT, _GS_N = "mlb_game_sim", "__sim_snapshot__", 10000
+_GS_LOCK = __import__("threading").Lock()
+
+
+def _gs_odds() -> list:
+    def make():
+        key = os.environ.get("ODDS_API_KEY", "")
+        if not key:
+            return []
+        res = httpx.get("https://api.the-odds-api.com/v4/sports/baseball_mlb/odds",
+                        params={"apiKey": key, "regions": "us,us2,ca", "markets": "h2h,spreads,totals",
+                                "oddsFormat": "american"}, timeout=20)
+        if res.status_code != 200:
+            raise RuntimeError(f"odds service returned {res.status_code}")
+        return res.json()
+    hit = _FX_CACHE.get("gs_odds")
+    if hit and time.time() - hit[0] < 600:
+        return hit[1]
+    value = make()
+    _FX_CACHE["gs_odds"] = (time.time(), value)
+    return value
+
+
+def _gs_lines(home: str, away: str, start) -> dict:
+    """Best price per side. The total and run line use the most common book number."""
+    from collections import Counter
+    for ev in _gs_odds():
+        when = _bm_dt(ev.get("commence_time"))
+        if not (_mlb_same(ev.get("home_team"), home) and _mlb_same(ev.get("away_team"), away)
+                and when and start and abs((when - start).total_seconds()) < 5400):
+            continue
+        quotes = []
+        for book in ev.get("bookmakers") or []:
+            slug = _mlb_slug(book.get("key") or "")
+            if slug not in _BM_NAMES:
+                continue
+            for market in book.get("markets") or []:
+                for oc in market.get("outcomes") or []:
+                    price = int(float(oc.get("price") or 0))
+                    if abs(price) >= 100 and price >= -1000:
+                        quotes.append((market["key"], oc.get("name"), oc.get("point"), price, _BM_NAMES[slug]))
+
+        def best(kind, name, point=None):
+            found = [(q[3], q[4]) for q in quotes if q[0] == kind and q[1] == name and (point is None or q[2] == point)]
+            return max(found, key=lambda f: _bm_dec(f[0])) if found else (None, "")
+        totals = Counter(q[2] for q in quotes if q[0] == "totals")
+        total = totals.most_common(1)[0][0] if totals else None
+        runs = Counter(q[2] for q in quotes if q[0] == "spreads" and q[1] == ev["home_team"] and abs(q[2] or 0) == 1.5)
+        spread = runs.most_common(1)[0][0] if runs else None
+        return {"total": total, "spread": spread,
+                "ml_home": best("h2h", ev["home_team"]), "ml_away": best("h2h", ev["away_team"]),
+                "over": best("totals", "Over", total) if total is not None else (None, ""),
+                "under": best("totals", "Under", total) if total is not None else (None, ""),
+                "rl_home": best("spreads", ev["home_team"], spread) if spread is not None else (None, ""),
+                "rl_away": best("spreads", ev["away_team"], -spread) if spread is not None else (None, "")}
+    return {}
+
+
+def _gs_era(pid, day: str, league: float) -> float:
+    """Starter ERA pulled toward league average until he has innings behind it."""
+    if not pid:
+        return league
+    year = int(day[:4])
+    for season in (year, year - 1):
+        def make(season=season):
+            return _fx_get(f"/people/{pid}/stats", stats="season", group="pitching", season=season, gameType="R")
+        stats = _fx_cached(("sp", pid, season), make).get("stats") or []
+        splits = stats[0].get("splits") if stats else []
+        if splits:
+            st = splits[0]["stat"]
+            whole, _, outs = str(st.get("inningsPitched") or "0").partition(".")
+            innings = int(whole or 0) + int(outs or 0) / 3
+            if innings >= 20 or season < year:
+                return (float(st.get("earnedRuns") or 0) * 9 + league * 40) / (innings + 40)
+    return league
+
+
+def _gs_sim(exp_home: float, exp_away: float, lines: dict, seed: int) -> dict:
+    import math, random
+    rng = random.Random(seed)
+    total_line = lines.get("total") or round((exp_home + exp_away) * 2) / 2
+    spread = lines.get("spread") or (-1.5 if exp_home >= exp_away else 1.5)
+
+    def runs(mean: float) -> int:
+        limit, product, count = math.exp(-rng.gammavariate(4.0, mean / 4.0)), rng.random(), 0
+        while product > limit:
+            product *= rng.random()
+            count += 1
+        return count
+    wins = overs = pushes = covers = home_sum = away_sum = 0
+    for _ in range(_GS_N):
+        home, away = runs(exp_home), runs(exp_away)
+        if home == away:                                  # extra innings always produce a winner
+            if rng.random() < exp_home / (exp_home + exp_away):
+                home += 1
+            else:
+                away += 1
+        wins += home > away
+        overs += home + away > total_line
+        pushes += home + away == total_line
+        covers += home - away + spread > 0
+        home_sum += home
+        away_sum += away
+    return {"home_win": wins / _GS_N, "over": overs / max(_GS_N - pushes, 1), "cover": covers / _GS_N,
+            "total_line": total_line, "spread": spread,
+            "avg_home": home_sum / _GS_N, "avg_away": away_sum / _GS_N}
+
+
+def _gs_games(day: str) -> list:
+    data = _fx_get("/schedule", sportId=1, date=day, hydrate="probablePitcher,team,linescore")
+    return [g for d in data.get("dates") or [] for g in d.get("games") or [] if g.get("gameType") != "S"]
+
+
+def _gs_saved(day: str = "") -> list:
+    q = {"app": f"eq.{_GS_APP}", "category": f"eq.{_GS_CAT}", "side": "eq.ALL", "select": "date,detail"}
+    if day:
+        q["date"] = f"eq.{day}"
+    return list(_t3_iter(q, page=10))
+
+
+def _gs_save(day: str, games: dict) -> None:
+    _t3_upsert([{"app": _GS_APP, "date": day, "category": _GS_CAT, "side": "ALL",
+                 "wins": 0, "losses": 0, "locked": False, "detail": {"games": games}}])
+
+
+def _gs_run(day: str) -> dict:
+    """Simulate every game not yet started and save it; a started game keeps its saved sim."""
+    from datetime import datetime as _d, timezone as _tz
+    with _GS_LOCK:
+        rows = _gs_saved(day)                     # raises on a failed read: nothing is overwritten
+        saved = dict(((rows[0].get("detail") if rows else None) or {}).get("games") or {})
+        now = _d.now(_tz.utc)
+        upcoming = [g for g in _gs_games(day) if (_bm_dt(g.get("gameDate")) or now) > now]
+        if not upcoming:
+            return {"games": saved, "note": ""}
+        pitch = {n: st for n, st in _fx_teams("pitching", day)}
+        hit = {n: st for n, st in _fx_teams("hitting", day)}
+        if not pitch or not hit:
+            return {"games": saved, "note": "Team stats are not available yet."}
+        per = lambda st, f: float(st.get(f) or 0) / max(int(st.get("gamesPlayed") or 0), 1)
+        league = sum(per(st, "runs") for st in hit.values()) / len(hit)
+        league_era = sum(float(st.get("era") or 0) for st in pitch.values()) / len(pitch)
+        note, changed = "", False
+        for g in upcoming:
+            home, away = g["teams"]["home"], g["teams"]["away"]
+            hn, an = home["team"]["name"], away["team"]["name"]
+            if hn not in hit or an not in hit:
+                continue
+            start = _bm_dt(g.get("gameDate"))
+            try:
+                lines = _gs_lines(hn, an, start)
+            except Exception as exc:
+                print(f"[game sim] odds unavailable: {exc!r}")
+                lines, note = {}, "Sportsbook prices could not be read, so these games have no prices."
+            try:
+                from ballpark import game_env
+                park = float(game_env(hn, g.get("gameDate")).get("factor") or 1.0)
+            except Exception:
+                park = 1.0
+            expected = []
+            for bat, pit, arm, edge in ((hn, an, away, 1.02), (an, hn, home, 0.98)):
+                era = _gs_era((arm.get("probablePitcher") or {}).get("id"), day, league_era)
+                defence = 0.6 * era / league_era + 0.4 * per(pitch[pit], "runs") / league
+                expected.append(max(1.5, min(9.0, per(hit[bat], "runs") * defence * park * edge)))
+            pk = str(g["gamePk"])
+            old = saved.get(pk)
+            if old and not lines and any(p.get("odds") for p in old.get("picks") or []):
+                continue                              # never swap a priced sim for an unpriced one
+            r = _gs_sim(expected[0], expected[1], lines, int(g["gamePk"]))
+            picks = []
+
+            def pick(market, label, prob, key, side, line=None):
+                price, book = lines.get(key) or (None, "")
+                picks.append({"market": market, "pick": label, "prob": round(prob * 100, 1), "side": side,
+                              "line": line, "odds": price, "book": book})
+            win = r["home_win"] >= 0.5
+            pick("Winner", hn if win else an, max(r["home_win"], 1 - r["home_win"]),
+                 "ml_home" if win else "ml_away", "HOME" if win else "AWAY")
+            over = r["over"] >= 0.5
+            pick("Total", f"{'Over' if over else 'Under'} {r['total_line']}", max(r["over"], 1 - r["over"]),
+                 "over" if over else "under", "OVER" if over else "UNDER", r["total_line"])
+            cover = r["cover"] >= 0.5
+            line = r["spread"] if cover else -r["spread"]
+            pick("Run line", f"{hn if cover else an} {line:+g}", max(r["cover"], 1 - r["cover"]),
+                 "rl_home" if cover else "rl_away", "HOME" if cover else "AWAY", line)
+            saved[pk] = {"game": f"{an} @ {hn}", "start": g.get("gameDate"),
+                         "score": f"{an} {r['avg_away']:.1f}, {hn} {r['avg_home']:.1f}",
+                         "starters": " vs ".join((t.get("probablePitcher") or {}).get("fullName") or "TBD"
+                                                 for t in (away, home)),
+                         "picks": picks}
+            changed = True
+        if changed:
+            _gs_save(day, saved)
+        return {"games": saved, "note": note}
+
+
+def _gs_grade(pick: dict, hs: int, as_: int) -> str:
+    if pick["market"] == "Total":
+        diff = (hs + as_ - pick["line"]) * (1 if pick["side"] == "OVER" else -1)
+    else:
+        diff = (hs - as_) * (1 if pick["side"] == "HOME" else -1) + (pick.get("line") or 0)
+    return "WIN" if diff > 0 else "LOSS" if diff < 0 else "PUSH"
+
+
+def _gs_record() -> dict:
+    today, days, totals = str(_t3_today()), [], {}
+    for row in sorted(_gs_saved(), key=lambda r: str(r.get("date")), reverse=True):
+        day, games = str(row.get("date")), dict((row.get("detail") or {}).get("games") or {})
+        if day > today:
+            continue
+        open_games = [pk for pk, g in games.items() if any(not p.get("result") for p in g["picks"])]
+        if open_games:
+            finals = {str(x["gamePk"]): x for x in _gs_games(day)}
+            changed = False
+            for pk in open_games:
+                x = finals.get(pk)
+                state = ((x or {}).get("status") or {})
+                if state.get("abstractGameState") != "Final":
+                    continue
+                hs, as_ = x["teams"]["home"].get("score"), x["teams"]["away"].get("score")
+                void = "Postponed" in str(state.get("detailedState")) or "Cancel" in str(state.get("detailedState"))
+                if hs is None and not void:
+                    continue
+                for p in games[pk]["picks"]:
+                    p["result"] = "PUSH" if void else _gs_grade(p, hs, as_)
+                games[pk]["final"] = "Not played" if void else f"Final {as_}-{hs}"
+                changed = True
+            if changed:
+                _gs_save(day, games)
+        for g in games.values():
+            for p in g["picks"]:
+                t = totals.setdefault(p["market"], {"w": 0, "l": 0, "p": 0, "bet": 0, "net": 0.0})
+                result = p.get("result")
+                if result == "PUSH":
+                    t["p"] += 1
+                elif result in ("WIN", "LOSS"):
+                    t["w" if result == "WIN" else "l"] += 1
+                    if p.get("odds"):
+                        t["bet"] += 1
+                        t["net"] += _bm_dec(p["odds"]) - 1 if result == "WIN" else -1
+        days.append({"date": day, "games": sorted(games.values(), key=lambda g: g.get("start") or "")})
+    for t in totals.values():
+        t["roi"] = round(t["net"] / t["bet"] * 100, 1) if t["bet"] else None
+    return {"days": days, "totals": totals}
+
+
+@app.get("/api/mlb/game-sim")
+async def mlb_game_sim(run: bool = False, record: bool = False):
+    from fastapi.responses import JSONResponse as _JR
+    try:
+        if record:
+            data = await asyncio.to_thread(_gs_record)
+        else:
+            day = str(_t3_today())
+            rows = [] if run else await asyncio.to_thread(_gs_saved, day)
+            if rows:
+                out = {"games": (rows[0].get("detail") or {}).get("games") or {}, "note": ""}
+            else:
+                out = await asyncio.to_thread(_gs_run, day)
+            data = {"date": day, "note": out["note"],
+                    "games": sorted(out["games"].values(), key=lambda g: g.get("start") or "")}
+        return _JR(data, headers={"Cache-Control": "no-store"})
+    except Exception as exc:
+        print(f"[game sim] failed: {exc!r}")
+        return _JR({"error": "The simulator could not load. Please try again."}, status_code=503)
+
+
+_GS_UI = r"""
+<style>
+#gsOv{display:none;position:fixed;inset:0;z-index:10100;background:rgba(0,0,0,.8);overflow:auto;padding:24px 10px}
+#gsBox{max-width:760px;margin:0 auto;background:#111827;border:2px solid #c29530;border-radius:14px;padding:14px;color:#ffffff;font-family:system-ui,sans-serif}
+#gsBox .gs-bar{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-bottom:8px}
+#gsBox .gs-title{font-size:1.05rem;font-weight:900;margin-right:auto}
+#gsBox button{background:#1f2937;color:#ffffff;border:1px solid #c29530;border-radius:8px;padding:7px 12px;font-weight:800;cursor:pointer}
+#gsBox button.on{background:#c29530;color:#111111}
+#gsBox .gs-game{border:1px solid #c29530;border-radius:8px;padding:9px 11px;margin:8px 0}
+#gsBox .gs-game div{padding:2px 0;font-size:.85rem}
+#gsBox p{font-size:.84rem;color:#ffffff}
+</style>
+<div id="gsOv" role="dialog" aria-modal="true" aria-label="10K Game Simulator" onclick="if(event.target===this)closeGameSim()">
+  <div id="gsBox">
+    <div class="gs-bar"><span class="gs-title">&#127922; 10K Game Simulator</span><button type="button" onclick="closeGameSim()">&#10005; Close</button></div>
+    <div class="gs-bar"><button type="button" id="gsToday" onclick="gsLoad('today')">Today</button><button type="button" id="gsRec" onclick="gsLoad('record')">Sim Record</button><button type="button" onclick="gsLoad('run')">Run Sims</button></div>
+    <div id="gsBody"></div>
+  </div>
+</div>
+<script>
+(function(){
+  var seq=0;
+  function esc(v){return String(v==null?'':v).replace(/[&<>"]/g,function(c){return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c];});}
+  function game(g){
+    return '<div class="gs-game"><div><b>'+esc(g.game)+'</b>'+(g.final?' &middot; '+esc(g.final):'')+'</div><div>'+esc(g.starters)+' &middot; Sim score: '+esc(g.score)+'</div>'+g.picks.map(function(p){
+      var price=p.odds==null?'no price':(p.odds>0?'+':'')+p.odds+' '+(p.book||'');
+      return '<div>'+esc(p.market)+': <b>'+esc(p.pick)+'</b> &middot; '+Number(p.prob).toFixed(1)+'% &middot; '+esc(price)+(p.result?' &middot; '+esc(p.result):'')+'</div>';}).join('')+'</div>';
+  }
+  window.gsLoad=function(mode){
+    var mine=++seq,body=document.getElementById('gsBody');
+    document.getElementById('gsToday').className=mode==='record'?'':'on';
+    document.getElementById('gsRec').className=mode==='record'?'on':'';
+    body.innerHTML='<p>Loading... this can take a minute.</p>';
+    var q=new URLSearchParams(window.location.search),p=new URLSearchParams();
+    ['admin','token'].forEach(function(k){if(q.get(k))p.set(k,q.get(k));});
+    if(mode==='record')p.set('record','true');
+    if(mode==='run')p.set('run','true');
+    fetch('/api/mlb/game-sim?'+p.toString(),{credentials:'include',cache:'no-store'}).then(function(r){return r.json();}).then(function(j){
+      if(mine!==seq)return;
+      if(j.error){body.innerHTML='<p>'+esc(j.error)+'</p>';return;}
+      var h='';
+      if(mode==='record'){
+        Object.keys(j.totals||{}).forEach(function(k){var t=j.totals[k];h+='<p><b>'+esc(k)+'</b>: '+t.w+'-'+t.l+(t.p?' ('+t.p+' push)':'')+(t.roi==null?'':' &middot; ROI '+(t.roi>0?'+':'')+t.roi.toFixed(1)+'%')+'</p>';});
+        h+=(j.days||[]).map(function(d){return '<p><b>'+esc(d.date)+'</b></p>'+d.games.map(game).join('');}).join('')||'<p>No saved simulations yet. They start with the first games.</p>';
+      }else{
+        h='<p>Each game is played 10,000 times using team scoring, starting pitchers and the ballpark. Saved before the game.</p>'+(j.note?'<p>'+esc(j.note)+'</p>':'')+((j.games||[]).map(game).join('')||'<p>No MLB games to simulate today.</p>');
+      }
+      body.innerHTML=h;
+    }).catch(function(){if(mine===seq)body.innerHTML='<p>Unavailable right now. Please try again.</p>';});
+  };
+  window.openGameSim=function(){document.getElementById('gsOv').style.display='block';gsLoad('today');};
+  window.closeGameSim=function(){document.getElementById('gsOv').style.display='none';seq++;};
+  document.addEventListener('keydown',function(e){if(e.key==='Escape'&&document.getElementById('gsOv').style.display==='block')closeGameSim();});
+})();
+</script>
+"""
+
+
+def _fx_menu(page: str) -> str:
+    import re as _re
+    button = lambda call, label: (
+        '\n      <button type="button" role="menuitem" class="mlb-menu-item" style="--c:#c29530" '
+        f'onclick="_mlbNavGo(function(){{_mlbOvClose();{call};}})">{label}</button>')
+    for anchor, extra in (
+            (r'<button[^<>]*>[^<]*Streaks vs Opponent[^<]*</button>',
+             button("openEdgeAngle(&#39;funnels&#39;,&#39;Funnels&#39;)", "&#127919; Funnels")),
+            (r'<button[^<>]*openTopDog\b[^<>]*>[^<]*</button>',
+             button("openEdgeAngle(&#39;leaders&#39;,&#39;League Leaders vs Team&#39;)", "&#127941; League Leaders vs Team")),
+            (r'<div class="mlb-menu-head tools"[^>]*>[^<]*</div>',
+             button("openGameSim()", "&#127922; 10K Game Simulator"))):
+        found = _re.search(anchor, page)
+        if not found:
+            print("[menu] new MLB item not added: menu layout changed")
+            continue
+        page = page[:found.end()] + extra + page[found.end():]
+    start, end = page.rsplit("</body>", 1)
+    return start + _GS_UI + "</body>" + end
+
+
+_HTML = _fx_menu(_HTML)
