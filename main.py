@@ -3469,206 +3469,6 @@ def _summarize_bets(bets: list) -> dict:
         "by_category": by_cat,
     }
 
-@app.get("/api/bets")
-async def get_bets(request: Request, token: str = "", admin: str = "",
-                   settle: bool = True):
-    """Load logged bets. settle=false skips box-score lookups (fast read).
-    settle=true (default) grades any unresolved past-game bets on the spot."""
-    tok = token or request.headers.get("Authorization", "").replace("Bearer ", "").strip()
-    if not _bet_admin_ok(tok, admin):
-        raise HTTPException(status_code=403, detail="Admin only")
-    with _BET_LOCK:
-        data = _load_bets()
-        key = _bet_user_key(tok, admin)
-        bets = data.get(key, [])
-        changed = False
-        if settle:
-            changed = _settle_bets_batch(bets)
-        if changed:
-            data[key] = bets
-            _save_bets(data)
-        snapshot = list(bets)
-    snapshot.sort(key=lambda b: (b.get("date", ""), b.get("placed_at", "")), reverse=True)
-    return {"bets": snapshot, "summary": _summarize_bets(snapshot)}
-
-@app.post("/api/bets")
-async def add_bet(request: Request, token: str = "", admin: str = ""):
-    tok = token or request.headers.get("Authorization", "").replace("Bearer ", "").strip()
-    if not _bet_admin_ok(tok, admin):
-        raise HTTPException(status_code=403, detail="Admin only")
-    body = await request.json()
-    import uuid as _uuid
-    # ── PARLAY PATH ──────────────────────────────────────────────────────────
-    if body.get("bet_type") == "parlay":
-        legs_raw = body.get("legs") or []
-        if len(legs_raw) < 2:
-            raise HTTPException(status_code=400, detail="Parlay needs at least 2 legs")
-        try:
-            stake = round(float(body.get("stake")), 2)
-            odds  = int(round(float(body.get("odds"))))
-        except Exception:
-            raise HTTPException(status_code=400, detail="stake and odds must be numbers")
-        if stake <= 0:
-            raise HTTPException(status_code=400, detail="Bet size must be > 0")
-        legs = []
-        for lg in legs_raw:
-            try: lline = float(lg.get("line"))
-            except Exception: lline = None
-            legs.append({
-                "name":       (lg.get("name") or "").strip(),
-                "team":       (lg.get("team") or "").strip(),
-                "opp":        (lg.get("opp") or "").strip(),
-                "category":   (lg.get("category") or "").strip(),
-                "side":       (lg.get("side") or "OVER").strip().upper(),
-                "stat_key":   _resolve_stat_key(lg),
-                "stat_label": (lg.get("stat_label") or "").strip(),
-                "line":       lline,
-                "odds":       lg.get("odds"),
-                "date":       (lg.get("date") or date.today().isoformat()).strip(),
-                "result":     "pending",
-                "actual":     None,
-            })
-        parlay = {
-            "id":         _uuid.uuid4().hex[:12],
-            "bet_type":   "parlay",
-            "date":       (body.get("date") or date.today().isoformat()).strip(),
-            "category":   "Parlay",
-            "legs":       legs,
-            "odds":       odds,
-            "stake":      stake,
-            "placed_at":  (body.get("placed_at") or date.today().isoformat()),
-            "result":     "pending",
-            "profit":     None,
-            "settled_at": None,
-        }
-        _settle_parlay(parlay)
-        with _BET_LOCK:
-            data = _load_bets()
-            key  = _bet_user_key(tok, admin)
-            data.setdefault(key, []).append(parlay)
-            _save_bets(data)
-        return {"ok": True, "bet": parlay}
-    # ── SINGLE BET PATH ───────────────────────────────────────────────────────
-    try:
-        stake = round(float(body.get("stake")), 2)
-        odds = int(round(float(body.get("odds"))))
-        line = float(body.get("line"))
-    except Exception:
-        raise HTTPException(status_code=400, detail="stake, odds and line must be numbers")
-    if stake <= 0:
-        raise HTTPException(status_code=400, detail="Bet size must be greater than 0")
-    name = (body.get("name") or "").strip()
-    stat_key = (body.get("stat_key") or "").strip()
-    side = (body.get("side") or "OVER").strip().upper()
-    if not name or stat_key not in _BET_STAT_KEYS or side not in ("OVER", "UNDER"):
-        raise HTTPException(status_code=400, detail="Invalid bet")
-    bdate = (body.get("date") or date.today().isoformat()).strip()
-    bet = {
-        "id": _uuid.uuid4().hex[:12],
-        "date": bdate,
-        "name": name,
-        "team": (body.get("team") or "").strip(),
-        "opp": (body.get("opp") or "").strip(),
-        "category": (body.get("category") or "?").strip(),
-        "side": side,
-        "stat_key": stat_key,
-        "stat_label": (body.get("stat_label") or "").strip(),
-        "line": line,
-        "odds": odds,
-        "edge": round(float(body.get("edge") or 0), 4),
-        "stake": stake,
-        "placed_at": (body.get("placed_at") or date.today().isoformat()),
-        "result": "pending",
-        "actual": None,
-        "profit": None,
-        "settled_at": None,
-    }
-    _settle_bet(bet)
-    with _BET_LOCK:
-        data = _load_bets()
-        key = _bet_user_key(tok, admin)
-        data.setdefault(key, []).append(bet)
-        _save_bets(data)
-    return {"ok": True, "bet": bet}
-
-@app.delete("/api/bets/{bet_id}")
-async def delete_bet(bet_id: str, request: Request, token: str = "", admin: str = ""):
-    tok = token or request.headers.get("Authorization", "").replace("Bearer ", "").strip()
-    if not _bet_admin_ok(tok, admin):
-        raise HTTPException(status_code=403, detail="Admin only")
-    with _BET_LOCK:
-        data = _load_bets()
-        key = _bet_user_key(tok, admin)
-        bets = data.get(key, [])
-        new = [b for b in bets if b.get("id") != bet_id]
-        if len(new) != len(bets):
-            data[key] = new
-            _save_bets(data)
-    return {"ok": True}
-
-
-@app.post("/api/bets/{bet_id}/result")
-async def set_bet_result(bet_id: str, request: Request, token: str = "", admin: str = ""):
-    """Manually override a bet's result (WIN/LOSS/PUSH/VOID) or reset it to
-    pending. A manual result is LOCKED so auto-grading never overwrites it again;
-    resetting to pending re-enables auto-grading. Profit is recomputed from the
-    stored odds + stake (0 for PUSH/VOID)."""
-    tok = token or request.headers.get("Authorization", "").replace("Bearer ", "").strip()
-    if not _bet_admin_ok(tok, admin):
-        raise HTTPException(status_code=403, detail="Admin only")
-    try:
-        body = await request.json()
-    except Exception:
-        body = {}
-    res = str(body.get("result", "")).upper().strip()
-    if res in ("", "PENDING", "CLEAR"):
-        res = ""
-    elif res not in ("WIN", "LOSS", "PUSH", "VOID"):
-        raise HTTPException(status_code=400, detail="result must be WIN, LOSS, PUSH, VOID or PENDING")
-    with _BET_LOCK:
-        data = _load_bets()
-        key = _bet_user_key(tok, admin)
-        target = next((b for b in data.get(key, []) if b.get("id") == bet_id), None)
-        if target is None:
-            raise HTTPException(status_code=404, detail="Bet not found")
-        if res == "":
-            target["result"] = "pending"
-            target["actual"] = None
-            target["profit"] = None
-            target["settled_at"] = None
-            target.pop("manual", None)
-            target.pop("manual_at", None)
-        else:
-            target["result"] = res
-            if res in ("WIN", "LOSS"):
-                target["profit"] = round(_american_profit(target.get("odds"), target.get("stake"), res), 2)
-            else:
-                target["profit"] = 0.0
-            target["manual"] = True
-            target["manual_at"] = date.today().isoformat()
-            target["settled_at"] = date.today().isoformat()
-        _save_bets(data)
-    return {"ok": True, "result": target.get("result")}
-
-
-@app.post("/api/bets/clear")
-async def clear_bets(request: Request, token: str = "", admin: str = ""):
-    """Wipe ALL logged bets for the current user and start fresh. Only the
-    caller's own account bucket is cleared; other users' logs are untouched.
-    Does NOT touch the global Track Record / Overflow / HR ledgers."""
-    tok = token or request.headers.get("Authorization", "").replace("Bearer ", "").strip()
-    if not _bet_admin_ok(tok, admin):
-        raise HTTPException(status_code=403, detail="Admin only")
-    with _BET_LOCK:
-        data = _load_bets()
-        key = _bet_user_key(tok, admin)
-        removed = len(data.get(key, []))
-        if removed:
-            data[key] = []
-            _save_bets(data)
-    return {"ok": True, "removed": removed}
-
-
 @app.get("/api/grade/{date_str}")
 async def grade_picks(date_str: str, request: Request, token: str = "", admin: str = ""):
     """Fetch actual MLB box scores and grade all picks for the given date."""
@@ -4811,7 +4611,6 @@ _HTML = """
       <button type="button" role="menuitem" class="mlb-menu-item admin-only" style="--c:#065f46" onclick="_mlbNavGo(function(){if(_mlbOvOpen(&#39;gptrk-card&#39;))openGPTracker();})">&#128302; Game Predictor Record</button>
       <button type="button" role="menuitem" class="mlb-menu-item admin-only" style="--c:#0e7490" onclick="_mlbNavGo(function(){if(_mlbOvOpen(&#39;dow-card&#39;))openDowReport();})">&#128197; Day-of-Week Report</button>
       <button type="button" role="menuitem" class="mlb-menu-item" style="--c:#22d3ee" onclick="_mlbNavGo(function(){if(_mlbOvOpen(&#39;mlb-coach-track-card&#39;))openMlbCoachTrack();})">&#127919; Coach Edge Record</button>
-      <button type="button" role="menuitem" class="mlb-menu-item admin-only" style="--c:#4338ca" onclick="_mlbNavGo(function(){if(_mlbOvOpen(&#39;mybets-card&#39;))openMyBets(false);})">&#128176; My Bets</button>
       <div class="mlb-menu-head tools" role="presentation">&#128736;&#65039; TOOLS</div>
       <button type="button" role="menuitem" class="mlb-menu-item" style="--c:#94a3b8" onclick="_mlbNavGo(function(){_mlbOvOpen(&#39;player-search-card&#39;);})">&#128269; Player Lookup</button>
       <button type="button" role="menuitem" class="mlb-menu-item" style="--c:#fbbf24" onclick="_mlbNavGo(function(){_mlbOpenStrategy();})">&#9918; Prop Strategy Master Sheet</button>
@@ -4821,7 +4620,6 @@ _HTML = """
     </div>
     <div style="display:none" aria-hidden="true">
       <button class="admin-only" id="track-btn" onclick="openTrackRecord()" title="All-time + daily Win/Loss record across every graded day, by category" style="background:#7c3aed;color:#fff;border:none;border-radius:10px;padding:9px 18px;min-width:140px;text-align:center;font-weight:800;font-size:.82rem;cursor:pointer;white-space:nowrap">🏆 Track Record</button>
-      <button class="admin-only" id="mybets-btn" onclick="openMyBets()" title="Your personal logged bets — click Get Results to grade against box scores" style="background:#4338ca;color:#fff;border:none;border-radius:10px;padding:9px 18px;min-width:140px;text-align:center;font-weight:800;font-size:.82rem;cursor:pointer;white-space:nowrap">💰 My Bets</button>
       <button class="admin-only" id="ovf-btn" onclick="openOverflow()" title="Every pick beyond each category's top 10 — graded and banked in its own permanent record" style="background:#b45309;color:#fff;border:none;border-radius:10px;padding:9px 18px;min-width:140px;text-align:center;font-weight:800;font-size:.82rem;cursor:pointer;white-space:nowrap">⭐ Overflow</button>
       <button class="admin-only" id="hrtrk-btn" onclick="openHRTracker()" title="Home Run Over/Under picks — their own permanent record, kept out of the main Track Record and Overflow" style="background:#be123c;color:#fff;border:none;border-radius:10px;padding:9px 18px;min-width:140px;text-align:center;font-weight:800;font-size:.82rem;cursor:pointer;white-space:nowrap">💣 HR Tracker</button>
       <button class="admin-only" id="dow-btn" onclick="openDowReport()" title="Which weekdays actually produce winners, and whether the matrix lean matches reality" style="background:#0e7490;color:#fff;border:none;border-radius:10px;padding:9px 18px;min-width:140px;text-align:center;font-weight:800;font-size:.82rem;cursor:pointer;white-space:nowrap">📅 By Day</button>
@@ -7158,7 +6956,7 @@ function _gpConfClr(c){ return ({STRONG:'#7c3aed',MODERATE:'#2563eb',LEAN:'#6474
 // ── GP bet panel: 4 rows (away ML / home ML / OVER / UNDER), each with
 // Track Bet + Parlay. Admin/tester only. Star marks the model pick.
 function _gpBetPanel(g,idx){
-  if(!(window.IS_ADMIN||window.IS_TESTER)) return '';
+  
   window.__BET_SRC__=window.__BET_SRC__||{};
   var _gd=(window._lastResult&&window._lastResult.date)||'';
   var _ha=g.home_abbr||'', _aa=g.away_abbr||'';
@@ -8022,7 +7820,7 @@ function _pkForm(key){
   // Prop rows are clickable → _ppForm for that market's game-by-game log.
   var _nm=String(p.name||'').toLowerCase().trim();
   var _mk=(window.__PP_BY_NAME__||{})[_nm]||{};
-  var _adm=!!(window.IS_ADMIN||window.IS_TESTER);
+  var _adm=true;
   function _mkRow(lbl,ln,bl,unit,pk,od,key,clickable,betSrc,betCat,statKey){
     var pc=pk==='OVER'?'#63cab7':(pk==='UNDER'?'#ff8a65':'#64748b');
     var odStr=od!=null?((od>0?'+':'')+od):'';
@@ -9022,7 +8820,7 @@ function _paintParlay(){
   var header='<div style="display:flex;justify-content:space-between;align-items:center;padding:8px 12px;border-bottom:1px solid #262626;background:#121212">'
     +'<span style="font-weight:800;color:#ccc;font-size:.74rem">'+(window._parlayMode||'TOP PLAYS')+'</span>'
     +'<span onclick="closeParlay()" title="Close" style="cursor:pointer;color:#888;font-weight:900;font-size:1.15rem;line-height:1;padding:0 6px">×</span></div>';
-  var logBtn=(window.IS_ADMIN||window.IS_TESTER)?('<button class="admin-only" onclick="_parlayBetForm()" style="margin-top:7px;background:rgba(67,56,202,.18);border:1px solid rgba(129,140,248,.55);color:#c7d2fe;border-radius:7px;padding:5px 11px;font-size:.72rem;font-weight:800;cursor:pointer;display:block">&#128221; Log This Parlay</button>'):'';
+  var logBtn=true?('<button onclick="_parlayBetForm()" style="margin-top:7px;background:rgba(67,56,202,.18);border:1px solid rgba(129,140,248,.55);color:#c7d2fe;border-radius:7px;padding:5px 11px;font-size:.72rem;font-weight:800;cursor:pointer;display:block">&#128221; Log This Parlay</button>'):'';
   var summary='<div style="display:flex;justify-content:space-between;align-items:center;padding:12px;background:linear-gradient(135deg,rgba(245,158,11,.12),rgba(245,158,11,.02));border-top:1px solid #262626">'
     +'<div><div style="font-weight:900;color:#f59e0b">'+n+'-LEG PARLAY</div>'+logBtn+'</div>'
     +'<div style="text-align:right">'+(am?('<div style="font-weight:900;color:#63cab7;font-size:1.05rem">'+am+'</div><div style="color:#999;font-size:.7rem">$100 → $'+payout.toFixed(2)+(missing?(' · '+priced+'/'+n+' legs priced'):'')+'</div>'):('<div style="color:#888;font-size:.78rem">No book odds available for these legs</div>'))+'</div>'
@@ -14870,7 +14668,7 @@ async function saveRotation(){
 // Builds the "＋ Track Bet" control (admin-only). Registers the pick in
 // __BET_SRC__ and opens the stake form. No line ⇒ no button (can't grade).
 function _betBtn(p,cat,side,statKey,statLabel,line,odds){
-  if(!(window.IS_ADMIN||window.IS_TESTER)) return '';
+  
   if(line==null||!side||!statKey) return '';
   window.__BET_SRC__=window.__BET_SRC__||{}; window.__BET_N__=(window.__BET_N__||0)+1;
   var k='bs'+window.__BET_N__;
@@ -14937,57 +14735,8 @@ function _cartParlayForm(){
 }
 function _betForm(key){
   var src=(window.__BET_SRC__||{})[key]; if(!src) return;
-  window.__BET_CUR__=src;
-  var ov=document.getElementById('bet-modal');
-  if(!ov){ ov=document.createElement('div'); ov.id='bet-modal';
-    ov.style.cssText='position:fixed;inset:0;background:rgba(2,6,23,.82);z-index:10000;display:flex;align-items:center;justify-content:center;padding:16px';
-    ov.onclick=function(e){ if(e.target===ov) ov.style.display='none'; };
-    document.body.appendChild(ov);
-  }
-  var pickTxt=src.side+(src.line!=null?' '+src.line:'')+(src.stat_label?' '+src.stat_label:'');
-  ov.innerHTML='<div style="background:#0f172a;border:1px solid #312e81;border-radius:16px;max-width:360px;width:100%;box-shadow:0 20px 60px rgba(0,0,0,.6)">'
-    +'<div style="display:flex;justify-content:space-between;align-items:flex-start;padding:16px 18px;border-bottom:1px solid #1e293b">'
-      +'<div><div style="font-weight:800;color:#fff;font-size:1.02rem">'+_esc(src.name)+'</div>'
-      +'<div style="color:#a5b4fc;font-size:.82rem;font-weight:800;margin-top:2px">'+_esc(pickTxt)+'</div>'
-      +'<div style="color:#94a3b8;font-size:.72rem;margin-top:2px">'+_esc(src.category||'')+(src.opp?(' · vs '+_esc(src.opp)):'')+(src.date?(' · '+src.date):'')+'</div></div>'
-      +'<button onclick="document.getElementById(&#39;bet-modal&#39;).style.display=&#39;none&#39;" style="background:#1e293b;border:none;color:#cbd5e1;width:30px;height:30px;border-radius:8px;cursor:pointer;font-size:1rem">\u2715</button>'
-    +'</div>'
-    +'<div style="padding:16px 18px;display:grid;gap:12px">'
-      +'<label style="font-size:.72rem;color:#94a3b8;font-weight:600">Odds (American)<input id="bet-odds" type="number" value="'+(src.odds!=null?src.odds:'')+'" style="display:block;width:100%;margin-top:5px;background:#0b1120;border:1px solid #334155;border-radius:8px;padding:9px 11px;color:#fbbf24;font-family:monospace;font-weight:700;font-size:.95rem"></label>'
-      +'<label style="font-size:.72rem;color:#94a3b8;font-weight:600">Bet size ($)<input id="bet-stake" type="number" min="0" step="0.01" placeholder="e.g. 50" style="display:block;width:100%;margin-top:5px;background:#0b1120;border:1px solid #334155;border-radius:8px;padding:9px 11px;color:#fff;font-weight:700;font-size:.95rem"></label>'
-      +'<div id="bet-payout" style="font-size:.78rem;color:#64748b;min-height:1em"></div>'
-      +'<div id="bet-msg" style="font-size:.76rem;color:#f87171;min-height:1em"></div>'
-      +'<button id="bet-save" onclick="_saveBet()" style="background:#4338ca;color:#fff;border:none;border-radius:9px;padding:11px;font-weight:800;cursor:pointer;font-size:.92rem">Log Bet</button>'
-    +'</div></div>';
-  ov.style.display='flex';
-  var so=document.getElementById('bet-odds'), ss=document.getElementById('bet-stake');
-  function _calc(){
-    var o=parseFloat(so.value), s=parseFloat(ss.value);
-    var pay=document.getElementById('bet-payout');
-    if(!isFinite(o)||!isFinite(s)||s<=0){ pay.textContent=''; return; }
-    var win=o>0?s*(o/100):s*(100/Math.abs(o));
-    pay.innerHTML='To win <strong style="color:#4ade80">$'+win.toFixed(2)+'</strong> · total payout <strong style="color:#cbd5e1">$'+(s+win).toFixed(2)+'</strong>';
-  }
-  so.oninput=_calc; ss.oninput=_calc; _calc();
-  setTimeout(function(){ ss.focus(); },50);
-}
-async function _saveBet(){
-  var src=window.__BET_CUR__; if(!src) return;
-  var o=parseFloat(document.getElementById('bet-odds').value);
-  var s=parseFloat(document.getElementById('bet-stake').value);
-  var msg=document.getElementById('bet-msg');
-  if(!isFinite(o)){ msg.textContent='Enter the odds.'; return; }
-  if(!isFinite(s)||s<=0){ msg.textContent='Enter a bet size greater than 0.'; return; }
-  var btn=document.getElementById('bet-save'); btn.disabled=true; btn.textContent='Saving…';
-  try{
-    var body=Object.assign({},src,{odds:Math.round(o),stake:s,placed_at:new Date().toISOString()});
-    var res=await fetch('/api/bets'+_betAuthQS(),{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});
-    if(!res.ok){ throw new Error(await res.text()); }
-    document.getElementById('bet-modal').style.display='none';
-    _betToast('✅ Bet logged');
-    var mb=document.getElementById('mybets-card');
-    if(mb && !mb.classList.contains('hidden')) openMyBets(false);
-  }catch(e){ msg.textContent=(e.message||'Save failed'); btn.disabled=false; btn.textContent='Log Bet'; }
+  var tot=src.stat_key==='gp_total';
+  mptTrack({date:src.date,name:src.name,team:tot?src.away_abbr:src.team,opp:tot?src.home_abbr:src.opp,market:src.stat_label||src.category,side:src.side,line:src.line,odds:src.odds,book:src.book,key:src.stat_key},src.category);
 }
 function _mcatsList(){
   return [
@@ -15019,74 +14768,6 @@ function _mcatsList(){
     {label:'Walks Allowed Under',  cat:'Pitcher Props', sk:'walks',        sl:'Walks Allowed', line:null,side:'UNDER'}
   ];
 }
-function _manualBetForm(){
-  var MCATS=_mcatsList();
-  window.__MCATS__=MCATS;
-  var ov=document.getElementById('mbet-modal');
-  if(!ov){ ov=document.createElement('div'); ov.id='mbet-modal';
-    ov.style.cssText='position:fixed;inset:0;background:rgba(2,6,23,.85);z-index:10000;display:flex;align-items:center;justify-content:center;padding:16px';
-    ov.onclick=function(e){ if(e.target===ov) ov.style.display='none'; };
-    document.body.appendChild(ov);
-  }
-  var today=new Date().toISOString().slice(0,10);
-  var opts=MCATS.map(function(c,i){ return '<option value="'+i+'">'+c.label+'</option>'; }).join('');
-  var inp='display:block;width:100%;margin-top:5px;background:#0b1120;border:1px solid #334155;border-radius:8px;padding:9px 11px;color:#fff;font-size:.9rem;box-sizing:border-box';
-  ov.innerHTML='<div style="background:#0f172a;border:1px solid #312e81;border-radius:16px;max-width:380px;width:100%;box-shadow:0 20px 60px rgba(0,0,0,.6);max-height:90vh;overflow-y:auto">'
-    +'<div style="display:flex;justify-content:space-between;align-items:center;padding:16px 18px;border-bottom:1px solid #1e293b">'
-      +'<div style="font-weight:800;color:#fff;font-size:1rem">Manual Bet Entry</div>'
-      +'<button onclick="document.getElementById(&#39;mbet-modal&#39;).style.display=&#39;none&#39;" style="background:#1e293b;border:none;color:#cbd5e1;width:30px;height:30px;border-radius:8px;cursor:pointer;font-size:1rem">&#215;</button>'
-    +'</div>'
-    +'<div style="padding:16px 18px;display:grid;gap:11px">'
-      +'<label style="font-size:.72rem;color:#94a3b8;font-weight:600">Player Name<input id="mbet-name" type="text" placeholder="e.g. Yordan Alvarez" style="'+inp+'"></label>'
-      +'<label style="font-size:.72rem;color:#94a3b8;font-weight:600">Opponent<input id="mbet-opp" type="text" placeholder="e.g. Red Sox" style="'+inp+'"></label>'
-      +'<label style="font-size:.72rem;color:#94a3b8;font-weight:600">Category<select id="mbet-cat" onchange="_mbetCatChange()" style="'+inp+';color:#e2e8f0">'+opts+'</select></label>'
-      +'<label style="font-size:.72rem;color:#94a3b8;font-weight:600">Line<input id="mbet-line" type="number" step="0.5" min="0" style="'+inp+';font-family:monospace;font-weight:700;font-size:.95rem"></label>'
-      +'<label style="font-size:.72rem;color:#94a3b8;font-weight:600">Odds (American)<input id="mbet-odds" type="number" placeholder="e.g. -150 or +110" style="'+inp+';color:#fbbf24;font-family:monospace;font-weight:700;font-size:.95rem"></label>'
-      +'<label style="font-size:.72rem;color:#94a3b8;font-weight:600">Bet size ($)<input id="mbet-stake" type="number" min="0" step="0.01" placeholder="e.g. 50" style="'+inp+';font-weight:700;font-size:.95rem"></label>'
-      +'<label style="font-size:.72rem;color:#94a3b8;font-weight:600">Date<input id="mbet-date" type="date" value="'+today+'" style="'+inp+'"></label>'
-      +'<div id="mbet-payout" style="font-size:.78rem;color:#64748b;min-height:1em"></div>'
-      +'<div id="mbet-msg" style="font-size:.76rem;color:#f87171;min-height:1em"></div>'
-      +'<button id="mbet-save" onclick="_saveManualBet()" style="background:#4338ca;color:#fff;border:none;border-radius:9px;padding:11px;font-weight:800;cursor:pointer;font-size:.92rem">Log Bet</button>'
-    +'</div></div>';
-  ov.style.display='flex';
-  _mbetCatChange();
-  var so=document.getElementById('mbet-odds'),ss=document.getElementById('mbet-stake');
-  function _calc(){ var o=parseFloat(so.value),s=parseFloat(ss.value),pay=document.getElementById('mbet-payout'); if(!isFinite(o)||!isFinite(s)||s<=0){pay.textContent='';return;} var win=o>0?s*(o/100):s*(100/Math.abs(o)); pay.innerHTML='To win <strong style="color:#4ade80">$'+win.toFixed(2)+'</strong> &middot; total <strong style="color:#cbd5e1">$'+(s+win).toFixed(2)+'</strong>'; }
-  so.oninput=_calc; ss.oninput=_calc; _calc();
-  setTimeout(function(){ document.getElementById('mbet-name').focus(); },50);
-}
-function _mbetCatChange(){
-  var sel=document.getElementById('mbet-cat'); if(!sel) return;
-  var c=(window.__MCATS__||[])[parseInt(sel.value)]; if(!c) return;
-  var li=document.getElementById('mbet-line');
-  if(li && c.line!=null) li.value=c.line;
-}
-async function _saveManualBet(){
-  var name=(document.getElementById('mbet-name').value||'').trim();
-  var opp=(document.getElementById('mbet-opp').value||'').trim();
-  var catSel=document.getElementById('mbet-cat');
-  var c=(window.__MCATS__||[])[parseInt(catSel?catSel.value:0)];
-  var line=parseFloat(document.getElementById('mbet-line').value);
-  var o=parseFloat(document.getElementById('mbet-odds').value);
-  var s=parseFloat(document.getElementById('mbet-stake').value);
-  var dt=(document.getElementById('mbet-date').value||new Date().toISOString().slice(0,10));
-  var msg=document.getElementById('mbet-msg');
-  if(!name){ msg.textContent='Enter a player name.'; return; }
-  if(!c){ msg.textContent='Select a category.'; return; }
-  if(!isFinite(line)||line<=0){ msg.textContent='Enter a valid line.'; return; }
-  if(!isFinite(o)){ msg.textContent='Enter the odds.'; return; }
-  if(!isFinite(s)||s<=0){ msg.textContent='Enter a bet size greater than 0.'; return; }
-  var btn=document.getElementById('mbet-save'); btn.disabled=true; btn.textContent='Saving...';
-  try{
-    var body={name:name,opp:opp,team:'',category:c.cat,stat_key:c.sk,stat_label:c.sl,side:c.side,line:line,odds:Math.round(o),stake:s,date:dt,placed_at:new Date().toISOString()};
-    var res=await fetch('/api/bets'+_betAuthQS(),{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});
-    if(!res.ok){ throw new Error(await res.text()); }
-    document.getElementById('mbet-modal').style.display='none';
-    _betToast('Bet logged');
-    var mb=document.getElementById('mybets-card');
-    if(mb && !mb.classList.contains('hidden')) openMyBets(false);
-  }catch(e){ msg.textContent=(e.message||'Save failed'); btn.disabled=false; btn.textContent='Log Bet'; }
-}
 function _legStatKey(l){
   // Coach candidates carry the exact stat key from the source market. Never
   // infer a pitcher/batter strikeout key from the shared "Ks" label.
@@ -15106,93 +14787,11 @@ function _legStatKey(l){
 }
 function _parlayBetForm(){
   var legs=window._parlayLegs||[]; if(!legs.length) return;
-  var dec=1;
-  legs.forEach(function(l){ if(l.dec) dec*=l.dec; });
-  var am=_decToAm(dec);
-  var ov=document.getElementById('pbet-modal');
-  if(!ov){ ov=document.createElement('div'); ov.id='pbet-modal';
-    ov.style.cssText='position:fixed;inset:0;background:rgba(2,6,23,.85);z-index:10000;display:flex;align-items:center;justify-content:center;padding:16px';
-    ov.onclick=function(e){ if(e.target===ov) ov.style.display='none'; };
-    document.body.appendChild(ov);
-  }
-  var legRows=legs.map(function(l,i){
-    var fo=l.odds!=null?((l.odds>0?'+':'')+l.odds):'—';
-    return '<div style="display:flex;justify-content:space-between;align-items:center;padding:6px 0;border-bottom:1px solid #1e293b;font-size:.78rem">'
-      +'<span style="color:#e2e8f0;font-weight:700">'+(i+1)+'. '+_esc(l.player||'')+'</span>'
-      +'<span style="color:#94a3b8">'+_esc(l.dir+(l.line!=null?' '+l.line:'')+(l.stat?' '+l.stat:''))+'</span>'
-      +'<span style="font-family:monospace;color:#fbbf24;font-weight:700">'+fo+'</span>'
-      +'</div>';
-  }).join('');
-  ov.innerHTML='<div style="background:#0f172a;border:1px solid #312e81;border-radius:16px;max-width:400px;width:100%;box-shadow:0 20px 60px rgba(0,0,0,.6);max-height:90vh;overflow-y:auto">'
-    +'<div style="display:flex;justify-content:space-between;align-items:flex-start;padding:16px 18px;border-bottom:1px solid #1e293b">'
-      +'<div><div style="font-weight:800;color:#fbbf24;font-size:1rem">'+legs.length+'-Leg Parlay</div>'
-      +'<div style="color:#a5b4fc;font-size:.8rem;margin-top:2px">Combined: <strong>'+(am||'—')+'</strong></div></div>'
-      +'<button onclick="document.getElementById(&#39;pbet-modal&#39;).style.display=&#39;none&#39;" style="background:#1e293b;border:none;color:#cbd5e1;width:30px;height:30px;border-radius:8px;cursor:pointer;font-size:1rem">\u2715</button>'
-    +'</div>'
-    +'<div style="padding:12px 18px;border-bottom:1px solid #1e293b">'+legRows+'</div>'
-    +'<div style="padding:16px 18px;display:grid;gap:12px">'
-      +'<label style="font-size:.72rem;color:#94a3b8;font-weight:600">Combined Odds (American)<input id="pbet-odds" type="number" value="'+(am!=null?am:'')+'" style="display:block;width:100%;margin-top:5px;background:#0b1120;border:1px solid #334155;border-radius:8px;padding:9px 11px;color:#fbbf24;font-family:monospace;font-weight:700;font-size:.95rem"></label>'
-      +'<label style="font-size:.72rem;color:#94a3b8;font-weight:600">Bet size ($)<input id="pbet-stake" type="number" min="0" step="0.01" placeholder="e.g. 20" style="display:block;width:100%;margin-top:5px;background:#0b1120;border:1px solid #334155;border-radius:8px;padding:9px 11px;color:#fff;font-weight:700;font-size:.95rem"></label>'
-      +'<div id="pbet-payout" style="font-size:.78rem;color:#64748b;min-height:1em"></div>'
-      +'<div id="pbet-msg" style="font-size:.76rem;color:#f87171;min-height:1em"></div>'
-      +'<button id="pbet-save" onclick="_saveParlay()" style="background:#4338ca;color:#fff;border:none;border-radius:9px;padding:11px;font-weight:800;cursor:pointer;font-size:.92rem">Log Parlay</button>'
-    +'</div></div>';
-  ov.style.display='flex';
-  var so=document.getElementById('pbet-odds'), ss=document.getElementById('pbet-stake');
-  function _pc(){
-    var o=parseFloat(so.value), s=parseFloat(ss.value);
-    var pay=document.getElementById('pbet-payout');
-    if(!isFinite(o)||!isFinite(s)||s<=0){ pay.textContent=''; return; }
-    var win=o>0?s*(o/100):s*(100/Math.abs(o));
-    pay.innerHTML='To win <strong style="color:#4ade80">$'+win.toFixed(2)+'</strong> · total payout <strong style="color:#cbd5e1">$'+(s+win).toFixed(2)+'</strong>';
-  }
-  so.oninput=_pc; ss.oninput=_pc; _pc();
-  setTimeout(function(){ ss.focus(); },50);
-}
-async function _saveParlay(){
-  var legs=window._parlayLegs||[]; if(!legs.length) return;
-  var o=parseFloat(document.getElementById('pbet-odds').value);
-  var s=parseFloat(document.getElementById('pbet-stake').value);
-  var msg=document.getElementById('pbet-msg');
-  if(!isFinite(o)){ msg.textContent='Enter combined odds.'; return; }
-  if(!isFinite(s)||s<=0){ msg.textContent='Enter a stake > 0.'; return; }
-  var btn=document.getElementById('pbet-save'); btn.disabled=true; btn.textContent='Saving…';
-  var today=(window._lastResult&&window._lastResult.date)||new Date().toISOString().slice(0,10);
-  var legsData=legs.map(function(l){
-    return {name:(l.player||''),team:(l.team||''),opp:(l.opp||''),
-      side:l.dir,stat_key:_legStatKey(l),stat_label:(l.stat||''),
-      line:l.line,odds:l.odds,category:l.type,
-      book:(l.book||''),source:(l.isCoach?'COACH':'STANDARD'),
-      coach_preset:(l.coachPreset||''),date:((l.src&&l.src.date)||l.date||today)};
-  });
-  var body={bet_type:'parlay',legs:legsData,odds:Math.round(o),stake:s,
-    date:today,placed_at:new Date().toISOString()};
-  try{
-    var res=await fetch('/api/bets'+_betAuthQS(),{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});
-    if(!res.ok) throw new Error(await res.text());
-    document.getElementById('pbet-modal').style.display='none';
-    _betToast('\u2705 Parlay logged');
-    window._cartLegs=[]; _updateCartBar();
-    var mb=document.getElementById('mybets-card');
-    if(mb && !mb.classList.contains('hidden')) openMyBets(false);
-  }catch(e){ msg.textContent=(e.message||'Save failed'); btn.disabled=false; btn.textContent='Log Parlay'; }
-}
-window._mpLegs=[];
-window._mpPhase=1;
-var _MP_TYPES=[['HIT','Hits'],['TB','Total Bases'],['RUN','Runs'],['RBI','RBI'],['HR','Home Runs'],
-  ['HRR','Hits + Runs + RBIs'],['BWALK','Batter Walks'],['K','Pitcher Strikeouts'],['PHITS','Pitcher Hits Allowed'],
-  ['POUTS','Pitcher Outs'],['PER','Pitcher Earned Runs'],['PWALK','Pitcher Walks Allowed'],['OTHER','Other']];
-function _mpStatKey(t){return({HIT:'hits',TB:'total_bases',RUN:'runs',RBI:'rbi',HR:'homeRuns',HRR:'hrr',BWALK:'walks_bat',K:'strikeOuts',PHITS:'hits_allowed',POUTS:'outs',PER:'earnedRuns',PWALK:'walks',UNDER_HITS:'hits'})[t]||'';}
-function _mpSide(t){return t==='UNDER_HITS'?'UNDER':'OVER';}
-function _mpDefLine(t){var d={HIT:0.5,TB:1.5,RUN:0.5,RBI:0.5,HR:0.5,HRR:1.5,BWALK:0.5,K:5.5,PHITS:5.5,POUTS:17.5,PER:2.5,PWALK:1.5}; return (t in d)?d[t]:null;}
-function _mpTypeChange(){var t=(document.getElementById('mp-type')||{}).value; var d=_mpDefLine(t); var le=document.getElementById('mp-line'); if(le&&d!=null) le.value=d;}
-function _mpLegOddsDisplay(o){if(o==null) return '\u2014'; return (o>0?'+':'')+o;}
-function _mpCalcCombined(){
-  var dec=1;
-  window._mpLegs.forEach(function(l){
-    if(l.odds!=null){var d=l.odds>0?1+(l.odds/100):1-(100/l.odds); dec*=d;}
-  });
-  return _decToAm(dec);
+  var day=(window._lastResult&&window._lastResult.date)||'';
+  mptTrackTicket(legs.map(function(l){
+    var src=l.src||{},key=_legStatKey(l),tot=key==='gp_total';
+    return {date:src.date||l.date||day,name:l.player||src.name,team:tot?src.away_abbr:l.team,opp:tot?src.home_abbr:l.opp,market:l.stat,side:l.dir,line:l.line,odds:l.odds,book:l.book||src.book,key:key};
+  }),'Parlay');
 }
 // Display-only history: use view copies, never mutate saved picks/model inputs.
 var _mlbRecentDisplayCache={},_mlbRecentDisplayPending={},_mlbRecentDisplayOwner=0;
@@ -15349,148 +14948,6 @@ function _mlbRecentDisplayWrap(fnName,registry,modal,group,field){
   ['_ppForm','__PP_REG__','pp-modal','pitching','recent_log']
 ].forEach(function(spec){_mlbRecentDisplayWrap.apply(null,spec);});
 
-function _mpGetModal(){
-  var m=document.getElementById('mp-modal');
-  if(!m){
-    m=document.createElement('div'); m.id='mp-modal';
-    m.style.cssText='position:fixed;inset:0;background:rgba(2,6,23,.88);z-index:10000;display:flex;align-items:center;justify-content:center;padding:16px';
-    m.onclick=function(e){if(e.target===m){m.style.display='none';window._mpLegs=[];window._mpPhase=1;}};
-    document.body.appendChild(m);
-  }
-  m.style.display='flex'; return m;
-}
-function _mpRender(){
-  var m=_mpGetModal();
-  var legs=window._mpLegs;
-  var ph=window._mpPhase;
-  var legListHtml=legs.length===0?('<div style="color:#475569;font-size:.76rem;padding:8px 0;font-style:italic">No legs yet — add your first leg below.</div>')
-    :legs.map(function(l,i){
-      var od=_mpLegOddsDisplay(l.odds);
-      return '<div style="display:flex;align-items:center;gap:8px;padding:6px 0;border-bottom:1px solid #1e293b">'
-        +'<span style="color:#f59e0b;font-weight:700;font-size:.78rem;min-width:18px">'+(i+1)+'.</span>'
-        +'<span style="color:#e2e8f0;font-weight:600;flex:1;font-size:.82rem">'+_esc(l.name)+'</span>'
-        +'<span style="color:#94a3b8;font-size:.76rem">'+_esc(l.side)+' '+l.line+' '+_esc(l.label)+'</span>'
-        +'<span style="font-family:monospace;color:#fbbf24;font-size:.78rem;min-width:38px;text-align:right">'+od+'</span>'
-        +(ph===1?('<button onclick="_mpRemoveLeg('+i+')" style="background:none;border:none;color:#475569;cursor:pointer;font-size:.9rem;padding:0 2px" title="Remove">\u2716</button>'):'')
-        +'</div>';
-    }).join('');
-  var inner='';
-  if(ph===1){
-    var typeOpts=_MP_TYPES.map(function(t){return '<option value="'+t[0]+'">'+t[1]+'</option>';}).join('');
-    inner='<div style="background:#0f172a;border:1px solid #4c1d95;border-radius:16px;max-width:420px;width:100%;max-height:92vh;overflow-y:auto;box-shadow:0 20px 60px rgba(0,0,0,.65)">'
-      +'<div style="display:flex;justify-content:space-between;align-items:center;padding:15px 18px;border-bottom:1px solid #1e293b">'
-        +'<div style="font-weight:800;color:#c084fc;font-size:.95rem">&#128221; Log Parlay <span style="font-size:.72rem;color:#64748b;font-weight:400">Step 1 of 2 — Add Legs</span></div>'
-        +'<button onclick="document.getElementById(&#39;mp-modal&#39;).style.display=&#39;none&#39;;window._mpLegs=[];window._mpPhase=1" style="background:#1e293b;border:none;color:#94a3b8;width:28px;height:28px;border-radius:7px;cursor:pointer">\u00d7</button>'
-      +'</div>'
-      +'<div style="padding:12px 18px;border-bottom:1px solid #1e293b">'
-        +'<div style="font-size:.68rem;color:#64748b;font-weight:700;margin-bottom:6px;letter-spacing:.04em">LEGS ADDED ('+legs.length+')</div>'
-        +legListHtml
-      +'</div>'
-      +'<div style="padding:14px 18px;border-bottom:1px solid #1e293b;display:grid;gap:10px">'
-        +'<div style="font-size:.68rem;color:#64748b;font-weight:700;letter-spacing:.04em">ADD A LEG</div>'
-        +'<input id="mp-name" type="text" placeholder="Player name (e.g. Freddie Freeman)" autocomplete="off" style="background:#0b1120;border:1px solid #334155;border-radius:8px;padding:9px 11px;color:#f1f5f9;font-size:.88rem;width:100%">'
-        +'<div style="display:grid;grid-template-columns:1fr 1fr;gap:8px">'
-          +'<select id="mp-type" onchange="_mpTypeChange()" style="background:#0b1120;border:1px solid #334155;border-radius:8px;padding:9px 10px;color:#f1f5f9;font-size:.82rem">'+typeOpts+'</select>'
-          +'<select id="mp-side" style="background:#0b1120;border:1px solid #334155;border-radius:8px;padding:9px 10px;color:#f1f5f9;font-size:.82rem"><option value="OVER">OVER</option><option value="UNDER">UNDER</option></select>'
-        +'</div>'
-        +'<div style="display:grid;grid-template-columns:1fr 1fr;gap:8px">'
-          +'<label style="font-size:.7rem;color:#64748b">Line<input id="mp-line" type="number" step="0.5" value="0.5" style="display:block;margin-top:4px;width:100%;background:#0b1120;border:1px solid #334155;border-radius:8px;padding:8px 10px;color:#f1f5f9;font-size:.88rem"></label>'
-          +'<label style="font-size:.7rem;color:#64748b">Leg Odds (American)<input id="mp-odds" type="number" placeholder="-115" style="display:block;margin-top:4px;width:100%;background:#0b1120;border:1px solid #334155;border-radius:8px;padding:8px 10px;color:#fbbf24;font-family:monospace;font-size:.88rem"></label>'
-        +'</div>'
-        +'<div id="mp-add-err" style="color:#f87171;font-size:.74rem;min-height:.9em"></div>'
-        +'<button onclick="_mpAddLeg()" style="background:#7e22ce;color:#fff;border:none;border-radius:9px;padding:10px;font-weight:800;cursor:pointer;font-size:.88rem">+ Add Leg</button>'
-      +'</div>'
-      +'<div style="padding:14px 18px;display:flex;gap:10px;justify-content:flex-end">'
-        +'<button onclick="_mpAddLeg(true)" '+(legs.length<2?'disabled style="opacity:.35;cursor:not-allowed"':'')+'style="background:#4f46e5;color:#fff;border:none;border-radius:9px;padding:10px 20px;font-weight:800;cursor:pointer;font-size:.9rem">Done \u2192 Review &amp; Save</button>'
-      +'</div>'
-      +'</div>';
-  } else {
-    var autoOdds=_mpCalcCombined();
-    inner='<div style="background:#0f172a;border:1px solid #4c1d95;border-radius:16px;max-width:400px;width:100%;max-height:92vh;overflow-y:auto;box-shadow:0 20px 60px rgba(0,0,0,.65)">'
-      +'<div style="display:flex;justify-content:space-between;align-items:center;padding:15px 18px;border-bottom:1px solid #1e293b">'
-        +'<div style="font-weight:800;color:#c084fc;font-size:.95rem">&#128221; Log Parlay <span style="font-size:.72rem;color:#64748b;font-weight:400">Step 2 of 2 — Confirm &amp; Save</span></div>'
-        +'<button onclick="document.getElementById(&#39;mp-modal&#39;).style.display=&#39;none&#39;;window._mpLegs=[];window._mpPhase=1" style="background:#1e293b;border:none;color:#94a3b8;width:28px;height:28px;border-radius:7px;cursor:pointer">\u00d7</button>'
-      +'</div>'
-      +'<div style="padding:12px 18px;border-bottom:1px solid #1e293b">'
-        +'<div style="font-size:.68rem;color:#64748b;font-weight:700;margin-bottom:6px;letter-spacing:.04em">'+legs.length+'-LEG PARLAY</div>'
-        +legListHtml
-      +'</div>'
-      +'<div style="padding:16px 18px;display:grid;gap:12px">'
-        +'<label style="font-size:.72rem;color:#94a3b8;font-weight:600">Combined Odds (American)'
-          +'<input id="mp-combined-odds" type="number" value="'+(autoOdds!=null?autoOdds:'')+'" placeholder="e.g. +650" style="display:block;width:100%;margin-top:5px;background:#0b1120;border:1px solid #334155;border-radius:8px;padding:9px 11px;color:#fbbf24;font-family:monospace;font-weight:700;font-size:.95rem">'
-        +'</label>'
-        +'<label style="font-size:.72rem;color:#94a3b8;font-weight:600">Bet size ($)'
-          +'<input id="mp-stake" type="number" min="0" step="0.01" placeholder="e.g. 25" style="display:block;width:100%;margin-top:5px;background:#0b1120;border:1px solid #334155;border-radius:8px;padding:9px 11px;color:#fff;font-weight:700;font-size:.95rem">'
-        +'</label>'
-        +'<div id="mp-pay-preview" style="font-size:.78rem;color:#64748b;min-height:1em"></div>'
-        +'<div id="mp-save-err" style="color:#f87171;font-size:.74rem;min-height:.9em"></div>'
-        +'<div style="display:flex;gap:8px">'
-          +'<button onclick="window._mpPhase=1;_mpRender()" style="background:#1e293b;color:#94a3b8;border:none;border-radius:9px;padding:10px 16px;font-weight:700;cursor:pointer;font-size:.85rem">\u2190 Back</button>'
-          +'<button id="mp-save-btn" onclick="_mpSave()" style="flex:1;background:#4f46e5;color:#fff;border:none;border-radius:9px;padding:11px;font-weight:800;cursor:pointer;font-size:.92rem">Log Parlay</button>'
-        +'</div>'
-      +'</div>'
-      +'</div>';
-  }
-  m.innerHTML=inner;
-  if(ph===2){
-    var oc=document.getElementById('mp-combined-odds'), os=document.getElementById('mp-stake');
-    function _pp(){ var o=parseFloat(oc.value),s=parseFloat(os.value);
-      var pv=document.getElementById('mp-pay-preview'); if(!pv) return;
-      if(!isFinite(o)||!isFinite(s)||s<=0){pv.textContent='';return;}
-      var win=o>0?s*(o/100):s*(100/Math.abs(o));
-      pv.innerHTML='To win <strong style="color:#4ade80">$'+win.toFixed(2)+'</strong> \u00b7 total $'+(s+win).toFixed(2);
-    }
-    oc.oninput=_pp; os.oninput=_pp; _pp();
-    setTimeout(function(){os.focus();},50);
-  }
-  if(ph===1){ setTimeout(function(){var n=document.getElementById('mp-name'); if(n) n.focus();},50); }
-}
-function _mpAddLeg(done){
-  var ne=document.getElementById('mp-add-err'); if(ne) ne.textContent='';
-  var name=(document.getElementById('mp-name')||{}).value||''; name=name.trim();
-  if(done&&!name&&window._mpLegs.length>=2){window._mpPhase=2;_mpRender();return;}
-  var type=(document.getElementById('mp-type')||{}).value||'HIT';
-  var side=(document.getElementById('mp-side')||{}).value||'OVER';
-  var lineEl=document.getElementById('mp-line'); var line=lineEl?parseFloat(lineEl.value):NaN;
-  var oddsEl=document.getElementById('mp-odds'); var odds=oddsEl&&oddsEl.value.trim()?parseInt(oddsEl.value,10):null;
-  if(!name){if(ne) ne.textContent='Enter a player name.'; return;}
-  if(!isFinite(line)){if(ne) ne.textContent='Enter a valid line.'; return;}
-  if(type!=='OTHER'&&odds!=null&&(odds>=-100&&odds<100)&&odds!==0){if(ne) ne.textContent='Odds look off \u2014 use American format (e.g. -115 or +250).'; return;}
-  var typeLbl=(_MP_TYPES.find(function(x){return x[0]===type;})||[type,type])[1];
-  window._mpLegs.push({name:name,type:type,label:typeLbl,side:side,line:line,odds:isFinite(odds)?odds:null,
-    stat_key:_mpStatKey(type)});
-  if(done&&window._mpLegs.length>=2){window._mpPhase=2;}
-  _mpRender();
-}
-function _mpRemoveLeg(i){ window._mpLegs.splice(i,1); _mpRender(); }
-async function _mpSave(){
-  var legs=window._mpLegs; if(!legs.length) return;
-  var o=parseFloat((document.getElementById('mp-combined-odds')||{}).value);
-  var s=parseFloat((document.getElementById('mp-stake')||{}).value);
-  var err=document.getElementById('mp-save-err');
-  if(!isFinite(o)){if(err) err.textContent='Enter combined odds.'; return;}
-  if(!isFinite(s)||s<=0){if(err) err.textContent='Enter a stake > 0.'; return;}
-  var btn=document.getElementById('mp-save-btn'); if(btn){btn.disabled=true; btn.textContent='Saving\u2026';}
-  var today=(window._lastResult&&window._lastResult.date)||new Date().toISOString().slice(0,10);
-  var legsData=legs.map(function(l){
-    return {name:l.name,team:'',opp:'',side:l.side,stat_key:l.stat_key,
-      stat_label:l.label,line:l.line,odds:l.odds,category:l.type,date:today};
-  });
-  var body={bet_type:'parlay',legs:legsData,odds:Math.round(o),stake:s,date:today,placed_at:new Date().toISOString()};
-  try{
-    var res=await fetch('/api/bets'+_betAuthQS(),{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});
-    if(!res.ok) throw new Error(await res.text());
-    var m=document.getElementById('mp-modal'); if(m) m.style.display='none';
-    window._mpLegs=[]; window._mpPhase=1;
-    _betToast('\u2705 Parlay logged \u2014 '+legs.length+' legs');
-    var mb=document.getElementById('mybets-card');
-    if(mb&&!mb.classList.contains('hidden')) openMyBets(false);
-  }catch(e){
-    if(err) err.textContent=(e.message||'Save failed');
-    if(btn){btn.disabled=false; btn.textContent='Log Parlay';}
-  }
-}
-function _manualParlayForm(){ window._mpLegs=[]; window._mpPhase=1; _mpRender(); }
 function _bcToggle(){
   var b=document.getElementById('betting-context-body');
   var a=document.getElementById('bc-arrow');
@@ -15531,155 +14988,9 @@ function _betToast(m){
   clearTimeout(window.__betToastT__);
   window.__betToastT__=setTimeout(function(){ t.style.opacity='0'; },1800);
 }
-async function openMyBets(scroll){
-  show('mybets-card');
-  if(scroll!==false) document.getElementById('mybets-card').scrollIntoView({behavior:'smooth',block:'start'});
-  // Reset button state in case a previous getMyBetsResults call left it disabled
-  var _rbtn=document.getElementById('mybets-results-btn');
-  if(_rbtn){ _rbtn.disabled=false; _rbtn.textContent='🔄 Get Results'; }
-  var _swrap=document.getElementById('mybets-spinner-wrap');
-  if(_swrap) _swrap.innerHTML='';
-  document.getElementById('mybets-body').innerHTML='<p style="color:#94a3b8;padding:8px 0;font-size:.85rem">Loading…</p>';
-  try{
-    var res=await fetch('/api/bets'+_betAuthQS()+'&settle=false');
-    if(!res.ok){
-      if(res.status===403) throw new Error('Session expired \u2014 reopen the MLB app from the hub to refresh your login.');
-      throw new Error(await res.text());
-    }
-    window.__MYBETS__=await res.json();
-    renderMyBets(window.__MYBETS__);
-  }catch(e){
-    document.getElementById('mybets-body').innerHTML='<p style="color:#f87171;padding:16px">'+(e.message||'Error loading bets')+'</p>';
-  }
-}
-async function getMyBetsResults(){
-  var btn=document.getElementById('mybets-results-btn');
-  var wrap=document.getElementById('mybets-spinner-wrap');
-  if(btn){ btn.disabled=true; btn.textContent='Checking…'; }
-  if(wrap) wrap.innerHTML='<span style="color:#94a3b8;font-size:.85rem;display:inline-flex;align-items:center;gap:7px;margin-left:4px"><span class="spinner"></span> Checking results…</span>';
-  var _mbc=new AbortController(); var _mbt=setTimeout(function(){ _mbc.abort(); },30000);
-  try{
-    var res=await fetch('/api/bets'+_betAuthQS(),{signal:_mbc.signal});
-    if(!res.ok){ throw new Error(await res.text()); }
-    window.__MYBETS__=await res.json();
-    renderMyBets(window.__MYBETS__);
-  }catch(e){
-    var em=e.name==='AbortError'?'Timed out — try again':(e.message||'Error');
-    document.getElementById('mybets-body').innerHTML+='<p style="color:#f87171;padding:8px">'+em+'</p>';
-  }finally{
-    clearTimeout(_mbt);
-    if(btn){ btn.disabled=false; btn.textContent='🔄 Get Results'; }
-    if(wrap) wrap.innerHTML='';
-  }
-}
 function _money(n){ if(n==null) return '—'; var v=Number(n); return (v<0?'-$':'$')+Math.abs(v).toFixed(2); }
-function _betOddsDisp(o){ return o!=null?((o>0?'+':'')+o):'—'; }
 function _resColor(r){ return r==='WIN'?'#4ade80':(r==='LOSS'?'#f87171':(r==='PUSH'?'#facc15':(r==='VOID'?'#38bdf8':'#94a3b8'))); }
 function _statBox(lbl,val,clr){ return '<div style="background:#111;border-radius:10px;padding:10px 14px;min-width:92px"><div style="font-size:.64rem;color:#64748b;text-transform:uppercase;letter-spacing:.08em">'+lbl+'</div><div style="font-size:1.12rem;font-weight:800;color:'+(clr||'#e2e8f0')+'">'+val+'</div></div>'; }
-function renderMyBets(d){
-  var bets=d.bets||[];
-  var singles=bets.filter(function(b){ return b.bet_type!=='parlay'; });
-  var parlays=bets.filter(function(b){ return b.bet_type==='parlay'; });
-  var tab=(window.__MYBETS_TAB__==='parlays')?'parlays':'singles'; window.__MYBETS_TAB__=tab;
-  var activeAll=(tab==='parlays')?parlays:singles;
-  var s=_mbSumm(activeAll);
-  var _bdates={}; activeAll.forEach(function(b){ if(b.date) _bdates[b.date]=1; });
-  var _dlist=Object.keys(_bdates).sort();
-  var _maxd=_dlist.length?_dlist[_dlist.length-1]:_trkTodayISO();
-  var selDate=window.__MYBETS_DATE__;
-  if(!selDate||!_bdates[selDate]) selDate=_maxd;
-  window.__MYBETS_DATE__=selDate;
-  var shownBets=activeAll.filter(function(b){ return b.date===selDate; });
-  var roiTxt=s.roi!=null?((s.roi>0?'+':'')+s.roi+'%'):'—';
-  var roiClr=s.roi==null?'#94a3b8':(s.roi>0?'#4ade80':(s.roi<0?'#f87171':'#facc15'));
-  var netClr=(s.profit||0)>0?'#4ade80':((s.profit||0)<0?'#f87171':'#cbd5e1');
-  var recTxt=(s.wins||0)+'-'+(s.losses||0)+(s.push?('-'+s.push+'P'):'');
-  var tabBtn=function(id,lab,cnt){ var on=(tab===id); return '<button onclick="_myBetsTab(&#39;'+id+'&#39;)" style="padding:7px 16px;border-radius:9px;border:1px solid '+(on?'#818cf8':'#334155')+';background:'+(on?'rgba(129,140,248,.14)':'transparent')+';color:'+(on?'#c7d2fe':'#94a3b8')+';font-weight:800;font-size:.8rem;cursor:pointer">'+lab+' <span style="font-size:.7rem;color:'+(on?'#a5b4fc':'#64748b')+'">('+cnt+')</span></button>'; };
-  var tabBar='<div style="display:flex;gap:8px;margin-bottom:16px">'+tabBtn('singles','Singles',singles.length)+tabBtn('parlays','Parlays',parlays.length)+'</div>';
-  var head='<div style="display:flex;flex-wrap:wrap;gap:12px;align-items:center;margin-bottom:18px">'
-    +_statBox('Record',recTxt,'#e2e8f0')
-    +_statBox('Pending',(s.pending||0),'#94a3b8')
-    +(((s.void||0)>0)?_statBox('Void',(s.void||0),'#38bdf8'):'')
-    +_statBox('Staked',_money(s.staked||0),'#cbd5e1')
-    +_statBox('Net',_money(s.profit||0),netClr)
-    +_statBox('Returned',_money(s.returned||0),'#cbd5e1')
-    +_statBox('ROI',roiTxt,roiClr)
-    +'<div style="margin-left:auto"><button onclick="downloadMyBetsCSV()" style="background:#4338ca;color:#fff;border:none;border-radius:8px;padding:8px 12px;font-size:.78rem;font-weight:700;cursor:pointer">⬇ CSV</button></div>'
-    +'</div>';
-  var bcHtml='';
-  if(tab==='singles'){
-    var bc=(((d.summary&&d.summary.by_category)||[]).filter(function(c){ return (c.category||'')!=='Parlay'; })).map(function(c){
-      var croi=c.roi!=null?((c.roi>0?'+':'')+c.roi+'%'):'—';
-      var cclr=c.roi==null?'#94a3b8':(c.roi>0?'#4ade80':(c.roi<0?'#f87171':'#facc15'));
-      return '<tr><td style="font-weight:600">'+(c.label||c.category)+'</td>'
-        +'<td style="font-family:monospace">'+c.wins+'-'+c.losses+(c.push?('-'+c.push+'P'):'')+'</td>'
-        +'<td style="font-family:monospace;color:#94a3b8">'+(c.pending||0)+'</td>'
-        +'<td style="font-family:monospace">'+_money(c.staked)+'</td>'
-        +'<td style="font-family:monospace;color:'+((c.profit||0)>=0?'#4ade80':'#f87171')+'">'+_money(c.profit)+'</td>'
-        +'<td style="font-family:monospace;font-weight:700;color:'+cclr+'">'+croi+'</td></tr>';
-    }).join('');
-    bcHtml=bc?'<div style="overflow-x:auto;margin-bottom:18px"><table class="grade-table"><thead><tr><th>Category</th><th>W-L</th><th>Pend</th><th>Staked</th><th>Net</th><th>ROI</th></tr></thead><tbody>'+bc+'</tbody></table></div>':'';
-  }
-  var rows=shownBets.map(function(b){
-    var res=b.result||'pending';
-    var delBtn='<button onclick="_deleteBet(&#39;'+b.id+'&#39;)" title="Remove" style="background:none;border:none;color:#64748b;cursor:pointer;font-size:1rem">\u2716</button>';
-    var editSel='<select onchange="_setBetResult(&#39;'+b.id+'&#39;,this.value)" title="Manually set this result" style="background:#0b1120;border:1px solid #334155;color:#cbd5e1;border-radius:6px;padding:3px 5px;font-size:.7rem;cursor:pointer;margin-right:6px">'
-      +'<option value="">edit\u2026</option>'
-      +'<option value="WIN">Win</option>'
-      +'<option value="LOSS">Loss</option>'
-      +'<option value="PUSH">Push</option>'
-      +'<option value="VOID">Void</option>'
-      +'<option value="PENDING">Pending</option>'
-      +'</select>';
-    if(b.bet_type==='parlay'){
-      var n=(b.legs||[]).length;
-      var lid='pleg_'+b.id;
-      var legRows=(b.legs||[]).map(function(lg){
-        var lr=lg.result||'pending';
-        var at=lg.actual!=null?' ('+lg.actual+')':'';
-        return '<div style="display:flex;gap:8px;align-items:center;padding:4px 0;border-bottom:1px solid #0f1422;font-size:.74rem">'
-          +'<span style="color:#64748b;min-width:14px">↳</span>'
-          +'<span style="color:#94a3b8;flex:1">'+_esc(lg.name||'')+'</span>'
-          +'<span style="color:#cbd5e1">'+_esc((lg.side||'')+' '+lg.line+' '+(lg.stat_label||''))+'</span>'
-          +'<span style="font-family:monospace;color:#64748b;min-width:40px;text-align:right">'+_betOddsDisp(lg.odds)+'</span>'
-          +'<span style="font-weight:700;color:'+_resColor(lr)+';min-width:46px;text-align:right">'+(lr==='pending'?'pend':lr)+at+'</span>'
-          +'</div>';
-      }).join('');
-      return '<tr onclick="var e=document.getElementById(&#39;'+lid+'&#39;);e.style.display=e.style.display===&#39;none&#39;?&#39;table-row&#39;:&#39;none&#39;" style="cursor:pointer">'
-        +'<td style="white-space:nowrap;color:#94a3b8;font-family:monospace;font-size:.76rem">'+(b.date||'')+'</td>'
-        +'<td style="font-weight:700;color:#fbbf24">'+n+'-Leg Parlay <span style="font-size:.66rem;color:#475569;font-weight:400">&#9658; expand</span></td>'
-        +'<td style="font-size:.78rem;color:#64748b">Combined</td>'
-        +'<td style="font-family:monospace">'+_betOddsDisp(b.odds)+'</td>'
-        +'<td style="font-family:monospace">'+_money(b.stake)+'</td>'
-        +'<td style="font-weight:800;color:'+_resColor(res)+'">'+(res==='pending'?'pending':res)+(b.manual?' <span title="Set manually" style="color:#fbbf24;font-size:.72rem">\u270e</span>':'')+'</td>'
-        +'<td style="font-family:monospace;font-weight:700;color:'+((b.profit||0)>=0?'#4ade80':'#f87171')+'">'+(b.profit!=null?_money(b.profit):'—')+'</td>'
-        +'<td onclick="event.stopPropagation()" style="white-space:nowrap">'+editSel+delBtn+'</td>'
-        +'</tr>'
-        +'<tr id="'+lid+'" style="display:none"><td colspan="8" style="padding:0 12px 8px 24px;background:#080c14">'
-        +'<div style="padding:6px 0">'+legRows+'</div>'
-        +'</td></tr>';
-    }
-    var pk=b.side+' '+b.line+' '+(b.stat_label||'');
-    var actTxt=b.actual!=null?(' <span style="color:#64748b;font-weight:400;font-size:.72rem">('+b.actual+')</span>'):'';
-    return '<tr>'
-      +'<td style="white-space:nowrap;color:#94a3b8;font-family:monospace;font-size:.76rem">'+(b.date||'')+'</td>'
-      +'<td style="font-weight:600">'+_esc(b.name)+'<div style="font-size:.68rem;color:#64748b">'+_esc(b.category||'')+'</div></td>'
-      +'<td style="font-size:.82rem">'+_esc(pk)+'</td>'
-      +'<td style="font-family:monospace">'+_betOddsDisp(b.odds)+'</td>'
-      +'<td style="font-family:monospace">'+_money(b.stake)+'</td>'
-      +'<td style="font-weight:800;color:'+_resColor(res)+'">'+(res==='pending'?'pending':res)+actTxt+(b.manual?' <span title="Set manually" style="color:#fbbf24;font-size:.72rem">\u270e</span>':'')+'</td>'
-      +'<td style="font-family:monospace;font-weight:700;color:'+((b.profit||0)>=0?'#4ade80':'#f87171')+'">'+(b.profit!=null?_money(b.profit):'—')+'</td>'
-      +'<td onclick="event.stopPropagation()" style="white-space:nowrap">'+editSel+delBtn+'</td>'
-      +'</tr>';
-  }).join('');
-  var dateBar='<div style="display:flex;flex-wrap:wrap;gap:10px;align-items:center;margin-bottom:14px"><label style="font-size:.85rem;color:#94a3b8;font-weight:700">Show day <input type="date" value="'+selDate+'" max="'+_maxd+'" onchange="_myBetsDate(this.value)" style="margin-left:8px;background:#020617;border:1px solid #334155;color:#fff;border-radius:7px;padding:7px 10px;font-size:.85rem"></label><span style="color:#64748b;font-size:.78rem">'+shownBets.length+' bet'+(shownBets.length===1?'':'s')+' on this day</span></div>';
-  var tbl='<div style="overflow-x:auto"><table class="grade-table"><thead><tr><th>Date</th><th>'+(tab==='parlays'?'Parlay':'Player')+'</th><th>Pick</th><th>Odds</th><th>Stake</th><th>Result</th><th>Profit</th><th></th></tr></thead><tbody>'+rows+'</tbody></table></div>';
-  var emptyMsg=(tab==='parlays')?'No parlays logged yet. Build one in the parlay cart, then log it.':'No single bets logged yet. Click <strong style="color:#c7d2fe">＋ Track Bet</strong> on any pick card to start.';
-  var rowsHtml=!activeAll.length?'<p style="color:#94a3b8;padding:16px">'+emptyMsg+'</p>':(!shownBets.length?'<p style="color:#94a3b8;padding:16px">No '+(tab==='parlays'?'parlays':'bets')+' on '+selDate+'. Pick another day above.</p>':tbl);
-  document.getElementById('mybets-body').innerHTML=tabBar+head+bcHtml+(activeAll.length?dateBar:'')+rowsHtml;
-}
-function _myBetsDate(v){ window.__MYBETS_DATE__=v; renderMyBets(window.__MYBETS__); }
-function _myBetsTab(t){ window.__MYBETS_TAB__=(t==='parlays')?'parlays':'singles'; window.__MYBETS_DATE__=null; renderMyBets(window.__MYBETS__); }
 function _mbSumm(list){
   var w=0,l=0,pu=0,pend=0,vo=0,staked=0,profit=0;
   (list||[]).forEach(function(b){
@@ -15689,38 +15000,6 @@ function _mbSumm(list){
   });
   var roi=staked>0?(profit/staked*100):null;
   return {wins:w,losses:l,push:pu,pending:pend,void:vo,staked:Math.round(staked*100)/100,profit:Math.round(profit*100)/100,returned:Math.round((staked+profit)*100)/100,roi:(roi==null?null:Math.round(roi*10)/10)};
-}
-async function _deleteBet(id){
-  if(!confirm('Remove this bet from your log?')) return;
-  try{
-    var res=await fetch('/api/bets/'+encodeURIComponent(id)+_betAuthQS(),{method:'DELETE'});
-    if(!res.ok){ throw new Error(await res.text()); }
-    openMyBets(false);
-  }catch(e){ alert(e.message||'Delete failed'); }
-}
-async function _setBetResult(id,val){
-  if(!val) return;
-  var lbl=(val==='PENDING')?'reset this bet to pending (auto-grading re-enabled)':('mark this bet '+val+' (locks it so auto-grading won\u2019t change it)');
-  if(!confirm('Manually '+lbl+'?')){ openMyBets(false); return; }
-  try{
-    var res=await fetch('/api/bets/'+encodeURIComponent(id)+'/result'+_betAuthQS(),{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({result:val})});
-    if(!res.ok){ throw new Error(await res.text()); }
-    openMyBets(false);
-  }catch(e){ alert(e.message||'Update failed'); openMyBets(false); }
-}
-async function _wipeMyBets(){
-  var d=window.__MYBETS__;
-  var n=(d&&d.bets)?d.bets.length:0;
-  if(!n){ alert('No bets to wipe — your record is already empty.'); return; }
-  if(!confirm('Permanently delete ALL '+n+' of your logged bets and start fresh? This cannot be undone.')) return;
-  if(!confirm('Last chance — this wipes your entire My Bets record. Continue?')) return;
-  try{
-    var res=await fetch('/api/bets/clear'+_betAuthQS(),{method:'POST'});
-    if(!res.ok){ throw new Error(await res.text()); }
-    var j=await res.json();
-    openMyBets(false);
-    alert('Wiped '+(j.removed||n)+' bet'+((j.removed||n)===1?'':'s')+'. Fresh start.');
-  }catch(e){ alert(e.message||'Wipe failed'); }
 }
 // ── Day-of-Week Report: does the matrix lean actually win? ──────────────
 // Pure client-side analytics over /api/track-record detail (every graded pick
@@ -15892,29 +15171,6 @@ function downloadDowCSV(){
   var url=URL.createObjectURL(blob); var a=document.createElement('a'); a.href=url; a.download='mlb-day-of-week-'+(window.__DOW_WIN__||'all')+'.csv';
   document.body.appendChild(a); a.click(); document.body.removeChild(a); URL.revokeObjectURL(url);
 }
-function downloadMyBetsCSV(){
-  var d=window.__MYBETS__; if(!d){ alert('Open My Bets first.'); return; }
-  var rows=[['Date','Player','Category','Pick','Odds','Stake','Result','Actual','Profit']];
-  var _tab=window.__MYBETS_TAB__==='parlays'?'parlays':'singles';
-  (d.bets||[]).filter(function(b){ return _tab==='parlays'?(b.bet_type==='parlay'):(b.bet_type!=='parlay'); }).forEach(function(b){
-    if(b.bet_type==='parlay'){
-      rows.push([b.date||'',(b.legs||[]).length+'-Leg Parlay','Parlay','Combined',
-        b.odds!=null?b.odds:'',b.stake!=null?b.stake:'',b.result||'','',b.profit!=null?b.profit:'']);
-      (b.legs||[]).forEach(function(lg){
-        rows.push([lg.date||'','  '+(lg.name||''),lg.category||'',(lg.side+' '+lg.line+' '+(lg.stat_label||'')),
-          lg.odds!=null?lg.odds:'','',lg.result||'',lg.actual!=null?lg.actual:'','']);
-      });
-    } else {
-      rows.push([b.date||'',b.name||'',b.category||'',(b.side+' '+b.line+' '+(b.stat_label||'')),
-        b.odds!=null?b.odds:'',b.stake!=null?b.stake:'',b.result||'',b.actual!=null?b.actual:'',b.profit!=null?b.profit:'']);
-    }
-  });
-  var csv=rows.map(function(row){return row.map(_csvCell).join(',');}).join(String.fromCharCode(13)+String.fromCharCode(10));
-  var blob=new Blob([String.fromCharCode(65279)+csv],{type:'text/csv;charset=utf-8;'});
-  var url=URL.createObjectURL(blob);
-  var a=document.createElement('a'); a.href=url; a.download='mlb-my-'+_tab+'.csv';
-  document.body.appendChild(a); a.click(); document.body.removeChild(a); URL.revokeObjectURL(url);
-}
 </script>
 <div id="track-card" class="hidden space-y-6" style="max-width:960px;margin:0 auto 24px;padding:0 16px">
   <div class="card p-6">
@@ -15960,20 +15216,6 @@ function downloadMyBetsCSV(){
     <div style="margin-top:18px;padding-top:14px;border-top:1px solid #1e293b;display:flex;align-items:center;gap:12px;flex-wrap:wrap">
       <button onclick="downloadDowCSV()" style="background:#0e7490;color:#fff;border:none;border-radius:10px;padding:9px 20px;font-size:.84rem;font-weight:800;cursor:pointer">&#11015; Download CSV</button>
       <span style="font-size:.74rem;color:#64748b">Per-day, per-category record &amp; net units (flat 1u)</span>
-    </div>
-  </div>
-</div>
-<div id="mybets-card" class="hidden space-y-6" style="max-width:960px;margin:0 auto 24px;padding:0 16px">
-  <div class="card p-6">
-    <div class="section-hdr" style="color:#a5b4fc;margin-bottom:16px">💰 My Bets — Record &amp; ROI</div>
-    <div id="mybets-body"></div>
-    <div style="margin-top:18px;padding-top:14px;border-top:1px solid #1e293b;display:flex;align-items:center;gap:12px;flex-wrap:wrap">
-      <button onclick="_manualBetForm()" style="background:#0f766e;color:#fff;border:none;border-radius:10px;padding:10px 22px;font-size:.88rem;font-weight:800;cursor:pointer">+ Manual Entry</button>
-      <button onclick="_manualParlayForm()" style="background:#4338ca;color:#fff;border:none;border-radius:10px;padding:10px 22px;font-size:.88rem;font-weight:800;cursor:pointer">+ Manual Parlay</button>
-      <button id="mybets-results-btn" onclick="getMyBetsResults()" style="background:#22c55e;color:#0f172a;border:none;border-radius:10px;padding:10px 22px;font-size:.88rem;font-weight:800;cursor:pointer">🔄 Get Results</button>
-      <span style="font-size:.78rem;color:#64748b">Fetches box scores and grades all pending bets</span>
-      <span id="mybets-spinner-wrap"></span>
-      <button onclick="_wipeMyBets()" title="Permanently delete ALL your logged bets and start fresh — does not touch the Track Record" style="background:#7f1d1d;color:#fff;border:1px solid #b91c1c;border-radius:10px;padding:10px 18px;font-size:.84rem;font-weight:800;cursor:pointer;margin-left:auto">🗑 Wipe Record</button>
     </div>
   </div>
 </div>
@@ -16095,7 +15337,7 @@ function _mlbOpenStrategy(){
   };
 })();
 // Any route into a record (menu, Coach button, GP card button) opens it in the overlay.
-[['openTrackRecord','track-card'],['openOverflow','ovf-card'],['openHRTracker','hrtrk-card'],['openGPTracker','gptrk-card'],['openDowReport','dow-card'],['openMyBets','mybets-card'],['openMlbCoachTrack','mlb-coach-track-card']].forEach(function(pair){
+[['openTrackRecord','track-card'],['openOverflow','ovf-card'],['openHRTracker','hrtrk-card'],['openGPTracker','gptrk-card'],['openDowReport','dow-card'],['openMlbCoachTrack','mlb-coach-track-card']].forEach(function(pair){
   var fn=window[pair[0]];if(typeof fn!=='function')return;
   window[pair[0]]=function(){
     var slot=document.getElementById('mlbRecSlot'),el=document.getElementById(pair[1]);
@@ -32357,7 +31599,14 @@ _MT_SPORT = "MLB"
 def _mt_grade_fields(leg):
     raw = leg["market"].strip().lower()
     label = raw.replace("batter_", "").replace("pitcher_", "pitcher ").replace("_", " ")
-    key = leg["market"] if leg["market"] in _BET_STAT_KEYS else ""
+    key = leg.get("key") or ""
+    if key in ("gp_winner", "gp_total"):
+        if key == "gp_total":
+            return {"stat_key": key, "away_abbr": leg["team"], "home_abbr": leg["opp"]}
+        home, away = (leg["opp"], leg["team"]) if leg["side"] == "AWAY" else (leg["team"], leg["opp"])
+        return {"stat_key": key, "home_abbr": home, "away_abbr": away}
+    if key not in _BET_STAT_KEYS:
+        key = leg["market"] if leg["market"] in _BET_STAT_KEYS else ""
     if not key:
         key = _resolve_stat_key({"stat_label": raw, "category": raw}) or _resolve_stat_key({"stat_label": label, "category": label})
     return {"stat_key": key}
@@ -32498,7 +31747,7 @@ def _mt_leg(raw):
             "market": str(raw.get("market") or "")[:60], "side": str(raw.get("side") or "").upper()[:6],
             "line": _mt_num(raw.get("line")), "odds": None if odds is None or abs(odds) < 100 else int(odds),
             "book": str(raw.get("book") or "")[:40], "result": res if res in _MT_DONE else "PENDING",
-            "actual": _mt_num(raw.get("actual"))}
+            "actual": _mt_num(raw.get("actual")), "key": str(raw.get("key") or "")[:30]}
 
 
 def _mt_settle(slip):
@@ -32681,6 +31930,39 @@ async def bet_tracker_grade(request: Request, everywhere: int = 0):
     return JSONResponse({"graded": graded, "failed": failed})
 
 
+@app.get("/api/bets")
+async def bet_tracker_summary(request: Request):
+    """Read by the hub's My Record: this sport's totals from the Bet Tracker."""
+    user = _mt_user(request)
+
+    def work():
+        try:
+            _mt_grade_mine(user)
+        except Exception as exc:
+            print(f"[tracker] summary grading failed: {exc}")
+        out = {"wins": 0, "losses": 0, "push": 0, "pending": 0, "staked": 0.0, "profit": 0.0, "returned": 0.0, "roi": None}
+        risk = 0.0
+        for s in _mt_slips(user):
+            if min(l["sport"] for l in s["legs"]) != _MT_SPORT:
+                continue
+            res, stake = s.get("result"), float(s.get("stake") or 0)
+            if res not in _MT_DONE or s.get("profit") is None:
+                out["pending"] += 1
+                continue
+            out["wins" if res == "WIN" else "losses" if res == "LOSS" else "push"] += 1
+            out["staked"] += stake
+            out["profit"] += s["profit"]
+            out["returned"] += stake + s["profit"]
+            if res in ("WIN", "LOSS"):
+                risk += stake
+        for k in ("staked", "profit", "returned"):
+            out[k] = round(out[k], 2)
+        out["roi"] = round(out["profit"] / risk * 100, 1) if risk else None
+        return {"bets": [], "summary": out}
+
+    return JSONResponse(await asyncio.to_thread(work))
+
+
 _MT_UI = r"""
 <style>
 #mptOv,#mptAsk{position:fixed;inset:0;background:rgba(0,0,0,.85);z-index:10150;overflow:auto;display:none;color:#ffffff;font-family:inherit;-webkit-overflow-scrolling:touch}
@@ -32716,7 +31998,11 @@ _MT_UI = r"""
 .mpt-acts .mpt-btn{padding:5px 9px;font-size:.74rem}
 .mpt-add{display:inline-flex;align-items:center;gap:7px;background:#1c1c1c;color:#ffffff;border:1px solid #c29530;border-radius:999px;padding:5px 12px 5px 8px;margin:6px 6px 6px 0;font-weight:800;font-size:.76rem;cursor:pointer;font-family:inherit}
 .mpt-add i{width:15px;height:15px;border-radius:50%;background:#c29530;color:#111111;font-style:normal;display:inline-flex;align-items:center;justify-content:center;font-size:.8rem;line-height:1}
-.mpt-add.all{background:#c29530;color:#111111}.mpt-add.all i{background:#111111;color:#c29530}
+.mpt-add.mpt-in{flex:0 0 auto;margin:0;white-space:nowrap}.mpt-add.mpt-line{float:none;align-self:flex-end;grid-column:1/-1;flex-basis:auto}
+.mpt-host.mpt-host{display:flex;flex-wrap:wrap;align-items:center;gap:8px}.mpt-main{flex:1 1 230px;min-width:0;white-space:normal}
+#fcBox tr.fc-open td,#fcBox tr.fc-open td *:not(button){white-space:normal}
+@media (max-width:600px){.mpt-host.mpt-host{display:block}#fcBox .fc-tk{max-width:calc(100vw - 96px)}.mpt-host .mpt-add.mpt-in{margin-top:8px}}
+.mpt-add.all{display:flex;width:max-content;max-width:100%;margin:8px 0;background:#c29530;color:#111111}.mpt-add.all i{background:#111111;color:#c29530}
 button.mpt-dot.mpt-dot{width:22px!important;height:22px!important;min-width:22px!important;border-radius:50%!important;background:#c29530!important;color:#111111!important;border:0!important;font-size:15px!important;font-weight:900!important;cursor:pointer;margin:0 7px 0 0!important;vertical-align:middle;padding:0!important;line-height:22px!important;text-align:center}
 .mpt-toast{position:fixed;left:50%;transform:translateX(-50%);bottom:22px;z-index:100700;background:#c29530;color:#111111;font-weight:900;padding:11px 18px;border-radius:10px;max-width:90vw}
 </style>
@@ -32914,12 +32200,23 @@ window.mptAskSave=function(){
   api('/api/tracker/add',{slips:slips()}).then(function(j){mptAskClose();toast(j.added+' added to your tracker'+(j.duplicates?'. '+j.duplicates+' already there':''));}).catch(function(e){if(ASK)ASK.busy=false;fail(e);});
 };
 
+/* the Track Bet button on pick cards */
+window.mptDay=function(v){
+  v=String(v||'');var d=v.indexOf('T')>0?new Date(v):null;
+  if(d&&!isNaN(d))return d.toLocaleDateString('en-CA',{timeZone:'America/New_York'});
+  var m=/^\d{4}-\d{2}-\d{2}/.exec(v);return m?m[0]:today();
+};
+function legFrom(l){return {sport:SPORT,date:window.mptDay(l.date),name:l.name,team:l.team,opp:l.opp,market:l.market,side:l.side,line:l.line,odds:l.odds,book:l.book,key:l.key};}
+window.mptTrack=function(l,source){openAsk([[legFrom(l)]],source||'');};
+window.mptTrackTicket=function(legs,source){openAsk([legs.map(legFrom)],source||'');};
+
 /* put the add buttons on every ticket that shows full picks */
 var SKIP='#mptOv,#mptAsk,#mpaPlOv,#nflLadOv,#nhlLadOv,#ladderOverlay';
 function ticketOf(b){
   var tr=b.closest('tr');
   if(tr&&!tr.classList.contains('fc-open'))return tr.closest('table');
-  var row=b.parentElement;return row?row.parentElement:null;
+  var row=b.parentElement,t=row?row.parentElement:null;
+  return t&&t.classList.contains('mpt-main')?t.parentElement:t;
 }
 function legsIn(t){return Array.prototype.filter.call(t.querySelectorAll('.mpa-pl-btn[data-mpapl]'),function(b){return info(b)&&ticketOf(b)===t;}).map(legOf);}
 function sourceOf(t){
@@ -32938,10 +32235,19 @@ function decorate(){
     if(b.closest(SKIP)||!info(b))return;var t=ticketOf(b);if(t&&found.indexOf(t)<0)found.push(t);
   });
   found.forEach(function(t){
-    var prev=t.previousElementSibling;
-    if(prev&&prev.classList.contains('mpt-add')&&!prev.classList.contains('all'))return;
+    var table=t.tagName==='TABLE'||t.tagName==='TBODY';
+    if(table){var prev=t.previousElementSibling;if(prev&&prev.classList.contains('mpt-in'))return;}
+    else if(t.querySelector(':scope > .mpt-in'))return;
     var n=legsIn(t).length;if(!n)return;
-    t.parentNode.insertBefore(button(n>1?'Add this ticket ('+n+' legs)':'Add this pick','',function(){openAsk([legsIn(t)],sourceOf(t));}),t);
+    var b=button(n>1?'Add ticket ('+n+')':'Add this pick','mpt-in',function(){openAsk([legsIn(t)],sourceOf(t));});
+    if(table){t.parentNode.insertBefore(b,t);return;}
+    var shape=getComputedStyle(t).display;
+    if(shape.indexOf('flex')>=0||shape.indexOf('grid')>=0){b.classList.add('mpt-line');t.appendChild(b);}
+    else{
+      var main=document.createElement('div');main.className='mpt-main';
+      while(t.firstChild)main.appendChild(t.firstChild);
+      t.classList.add('mpt-host');t.appendChild(main);t.appendChild(b);
+    }
   });
   // "Add all" for a group of tickets shown together
   var groups=[];
@@ -32983,7 +32289,7 @@ function menu(){
 }
 var timer=0;
 function tick(){timer=0;try{menu();decorate();}catch(x){console.error('tracker',x);}}
-new MutationObserver(function(){if(!timer)timer=setTimeout(tick,300);}).observe(document.body,{childList:true,subtree:true});
+new MutationObserver(function(){if(!timer)timer=requestAnimationFrame(tick);}).observe(document.body,{childList:true,subtree:true});
 tick();
 })();
 </script>
