@@ -8884,10 +8884,21 @@ window.PARLAY_GAMES = {};
 
 // Paints both Overs Only / Unders Only buttons to match their toggle state.
 function _paintParlayDirBtns(){
-  var u=document.getElementById('parlay-unders-btn');
-  if(u){ u.style.background=(u.classList.toggle('gsel',!!(window.PARLAY_UNDERS)),(window.PARLAY_UNDERS))?'#ff8a65':'#1f2937'; u.style.color=window.PARLAY_UNDERS?'#0e0e0e':'#fff'; }
-  var o=document.getElementById('parlay-overs-btn');
-  if(o){ o.style.background=(o.classList.toggle('gsel',!!(window.PARLAY_OVERS)),(window.PARLAY_OVERS))?'#63cab7':'#1f2937'; o.style.color=window.PARLAY_OVERS?'#0e0e0e':'#fff'; }
+  var U=!!window.PARLAY_UNDERS, O=!!window.PARLAY_OVERS;
+  [['parlay-unders-btn',U,'hsl(0,75%,42%)','&#11015; Unders Only'],['parlay-overs-btn',O,'hsl(142,75%,28%)','&#11014; Overs Only']].forEach(function(x){
+    var b=document.getElementById(x[0]); if(!b) return;
+    b.classList.toggle('gsel',x[1]); b.setAttribute('aria-pressed',x[1]);
+    b.innerHTML=(x[1]?'&#10003; ':'')+x[3];
+    b.style.setProperty('background',x[1]?x[2]:'#1f2937','important');
+    b.style.setProperty('border',x[1]?'2px solid #fff':'2px solid #9ca3af','important');
+    b.style.setProperty('color','#fff','important');
+    b.style.minHeight='40px';
+  });
+  // only the side in use is listed
+  var other=O?/(_U$|^COLD$|unders)/:U?/(_O$|^(HRR_SP|TSC|FSS|CLUB|HOT)$|^hitter_(hits|alt_hrr|alt_hrr_prob)$)/:null;
+  Array.prototype.forEach.call(document.querySelectorAll('.parlay-cat-cb,.parlay-coach-cb'),function(cb){
+    var row=cb.closest('.parlay-cat-row'); if(row) row.style.display=(other&&other.test(cb.value))?'none':'';
+  });
   var mn=document.getElementById('parlay-minus-btn');
   if(mn){ mn.style.background=(mn.classList.toggle('gsel',!!(window.PARLAY_MINUS)),(window.PARLAY_MINUS))?'#fbbf24':'#1f2937'; mn.style.color=window.PARLAY_MINUS?'#0e0e0e':'#fff'; }
   var pl=document.getElementById('parlay-plus-btn');
