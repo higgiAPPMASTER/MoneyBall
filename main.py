@@ -20851,11 +20851,11 @@ _MATCHUP_UI = r"""<script>
 // Today's games read the same everywhere: the visiting team shows "AWAY @ HOME",
 // the home team shows "HOME vs AWAY", and a game on its own shows "AWAY @ HOME".
 (function(){
-var pairs={},ids={},slate='',asked='',re=null,cache={},NAME='';
+var pairs={},ids={},slate='',asked='',re=null,cache={},waitUntil={},NAME='';
 function today(){try{return new Intl.DateTimeFormat('en-CA',{timeZone:'America/Toronto'}).format(new Date());}catch(e){return '';}}
 function picked(){var d=document.getElementById('date-picker');return (d&&d.value)||today();}
 function load(){
-  var d=picked();if(!d||d===asked)return;asked=d;
+  var d=picked();if(!d||d===asked||Date.now()<(waitUntil[d]||0))return;asked=d;
   // games: [{away:[every way the team is written], home:[...]}]
   var use=function(games){if(asked!==d)return;slate=d;pairs={};ids={};var names=[];
     games.forEach(function(g,i){['away','home'].forEach(function(k){(g[k]||[]).forEach(function(n){
@@ -20865,8 +20865,8 @@ function load(){
     re=NAME?new RegExp('(^|[^A-Za-z])('+NAME+')(\\s*)(vs\\.?|VS|Vs|at|@)(\\s+)('+NAME+')(?![A-Za-z])','g'):null;sweep(document.body);};
   if(cache[d]){use(cache[d]);return;}
   fetch('/api/mlb/slate-pairs?date='+encodeURIComponent(d)).then(function(r){return r.ok?r.json():null;})
-    .then(function(j){if(j&&j.games&&j.games.length){cache[d]=j.games;use(j.games);}else{asked='';}})
-    .catch(function(){asked='';});
+    .then(function(j){if(j&&j.games&&j.games.length){cache[d]=j.games;use(j.games);}else{waitUntil[d]=j?Infinity:Date.now()+60000;asked='';}})
+    .catch(function(){waitUntil[d]=Date.now()+60000;asked='';});
 }
 var SKIP=/^(SCRIPT|STYLE|TEXTAREA|INPUT|NOSCRIPT)$/;
 function otherDay(el){
