@@ -6047,7 +6047,7 @@ function renderMlbPerfectParlay(){
       '<div style="display:flex;flex-wrap:wrap;gap:18px;align-items:center;margin-top:12px;padding-top:12px;border-top:1px solid #475569"><div><small style="color:#94a3b8">COMBINED ODDS</small><br><b style="color:#fbbf24;font-size:1.2rem">'+_mlbPerfectParlayAmerican(combined)+'</b><br><small style="color:#94a3b8">'+combined.toFixed(2)+' decimal</small></div><label style="color:#cbd5e1;font-size:.7rem">BET AMOUNT ($)<br><input type="number" min="0.01" step="0.01" value="'+stake.toFixed(2)+'" oninput="updateMlbPerfectParlayStake(this)" style="margin-top:5px;width:105px;padding:9px;background:#020617;border:1px solid #64748b;border-radius:7px;color:#fff;font-size:1rem"></label><div><small style="color:#94a3b8">NET PROFIT</small><br><b id="mlbPerfectParlayProfit" style="color:#4ade80;font-size:1.2rem">$'+(stake*(combined-1)).toFixed(2)+'</b></div><div><small style="color:#94a3b8">TOTAL RETURN</small><br><b id="mlbPerfectParlayReturn" style="color:#fff;font-size:1.2rem">$'+(stake*combined).toFixed(2)+'</b></div></div></div>'+
     '<div style="margin:9px 0;color:#cbd5e1;font-size:.68rem">'+_mlbEsc(window.__mlbPerfectParlayNotice||pool.length+' unique qualifying players available.')+'</div>'+
     '<div class="mlb-coach-table-wrap"><table class="mlb-coach-table" style="min-width:930px"><thead><tr><th>#</th><th>Player</th><th>Play</th><th>Odds</th><th>App Prob</th><th>Coach Edge</th><th>Change Leg</th></tr></thead><tbody>'+rows+'</tbody></table></div>'+
-    '<div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-top:12px"><button onclick="showMlbPerfectParlayBuilder()" style="background:#1e293b;color:#fff;border:1px solid #475569;border-radius:7px;padding:8px 11px;font-weight:800;cursor:pointer">Edit parlay options</button><span style="color:#64748b;font-size:.65rem">Display-only suggestion. Verify lines and prices before betting.</span></div></div>'
+    '<div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-top:12px"><button type="button" class="mpt-add all mpa-pl-skip" onclick="mptAddPerfect()"><i>+</i>Add to Tracker</button><button onclick="showMlbPerfectParlayBuilder()" style="background:#1e293b;color:#fff;border:1px solid #475569;border-radius:7px;padding:8px 11px;font-weight:800;cursor:pointer">Edit parlay options</button><span style="color:#64748b;font-size:.65rem">Display-only suggestion. Verify lines and prices before betting.</span></div></div>'
   );
 }
 
@@ -8822,7 +8822,7 @@ function _paintParlay(){
   var header='<div style="display:flex;justify-content:space-between;align-items:center;padding:8px 12px;border-bottom:1px solid #262626;background:#121212">'
     +'<span style="font-weight:800;color:#ccc;font-size:.74rem">'+(window._parlayMode||'TOP PLAYS')+'</span>'
     +'<span onclick="closeParlay()" title="Close" style="cursor:pointer;color:#888;font-weight:900;font-size:1.15rem;line-height:1;padding:0 6px">×</span></div>';
-  var logBtn=true?('<button onclick="_parlayBetForm()" style="margin-top:7px;background:rgba(67,56,202,.18);border:1px solid rgba(129,140,248,.55);color:#c7d2fe;border-radius:7px;padding:5px 11px;font-size:.72rem;font-weight:800;cursor:pointer;display:block">&#128221; Log This Parlay</button>'):'';
+  var logBtn=true?('<button onclick="_parlayBetForm()" style="margin-top:7px;background:rgba(67,56,202,.18);border:1px solid rgba(129,140,248,.55);color:#c7d2fe;border-radius:7px;padding:5px 11px;font-size:.72rem;font-weight:800;cursor:pointer;display:block">&#10133; Add to Tracker</button>'):'';
   var summary='<div style="display:flex;justify-content:space-between;align-items:center;padding:12px;background:linear-gradient(135deg,rgba(245,158,11,.12),rgba(245,158,11,.02));border-top:1px solid #262626">'
     +'<div><div style="font-weight:900;color:#f59e0b">'+n+'-LEG PARLAY</div>'+logBtn+'</div>'
     +'<div style="text-align:right">'+(am?('<div style="font-weight:900;color:#63cab7;font-size:1.05rem">'+am+'</div><div style="color:#999;font-size:.7rem">$100 → $'+payout.toFixed(2)+(missing?(' · '+priced+'/'+n+' legs priced'):'')+'</div>'):('<div style="color:#888;font-size:.78rem">No book odds available for these legs</div>'))+'</div>'
@@ -14727,7 +14727,7 @@ function _updateCartBar(){
     +'<span style="color:#fbbf24;font-weight:800;font-size:.9rem;font-family:monospace">'+amTxt+'</span>'
     +'<div style="display:flex;gap:5px">'
     +'<button onclick="window._cartLegs=[];_updateCartBar()" style="background:rgba(239,68,68,.15);border:1px solid rgba(239,68,68,.3);color:#fca5a5;border-radius:7px;padding:5px 9px;font-size:.7rem;font-weight:700;cursor:pointer">Clear</button>'
-    +'<button onclick="_cartParlayForm()" style="background:#4f46e5;border:none;color:#fff;border-radius:7px;padding:6px 13px;font-weight:800;font-size:.8rem;cursor:pointer">\U0001F4DD Log Parlay</button>'
+    +'<button onclick="_cartParlayForm()" style="background:#4f46e5;border:none;color:#fff;border-radius:7px;padding:6px 13px;font-weight:800;font-size:.8rem;cursor:pointer">\u2795 Add to Tracker</button>'
     +'</div></div>';
 }
 function _cartParlayForm(){
@@ -32014,7 +32014,7 @@ def _mt_book(name, have=()):
     name = _mt_re.sub(r"(?i)\bCA\s*-?\s*ON\b\s*$", "", name.strip())
     clean = " ".join(_mt_re.sub(r"[^\w .&+-]|_", "", name).split())[:30].strip()
     key = _mt_norm(clean)
-    if not key:
+    if not key or key.startswith("sportsbook") or key in ("bookunavailable", "unknown", "na"):
         return ""
     return next((h for h in have if _mt_norm(h) == key), None) or _MT_KNOWN.get(key, clean)
 
@@ -32442,7 +32442,7 @@ function myBooks(){
 }
 function bookOf(name){
   var clean=String(name||'').replace(/\([^)]*\)/g,' ').trim().replace(/\bCA\s*-?\s*ON\b\s*$/i,'').replace(/[^a-zA-Z0-9\u00c0-\u024f .&+-]/g,'').replace(/\s+/g,' ').trim().slice(0,30).trim(),k=norm(clean);
-  if(!k)return 'Other';
+  if(!k||/^(sportsbook|bookunavailable$|unknown$|na$)/.test(k))return 'Other';
   var hit=myBooks().concat(KNOWN).filter(function(b){return norm(b)===k;})[0];
   return hit||ALIAS[k]||clean;
 }
@@ -32776,6 +32776,26 @@ window.mptDay=function(v){
 function legFrom(l){return {sport:SPORT,date:window.mptDay(l.date),name:l.name,team:l.team,opp:l.opp,market:l.market,side:l.side,line:l.line,odds:l.odds,book:l.book,key:l.key};}
 window.mptTrack=function(l,source){openAsk([[legFrom(l)]],source||'');};
 window.mptTrackTicket=function(legs,source){openAsk([legs.map(legFrom)],source||'');};
+
+/* the parlay builders */
+function pickedDay(o){
+  var r=o.raw||{},c=o.coachDetail||r.coachDetail||{},list=[o,r,r.detail||o.detail||{},c,c.source||{},o.source||{},o.src||{}];
+  for(var i=0;i<list.length;i++){var x=list[i],v=x.slate_date||x.game_date||x.game_start||x.date;if(v)return window.mptDay(v);}
+  var el=$('datePicker')||$('date-picker');return window.mptDay(el&&el.value);
+}
+function built(legs,field){
+  return (legs||[]).map(function(o){return {sport:SPORT,date:pickedDay(o),name:o.player||o.name,team:o.team,opp:o.opp||o.opponent,
+    market:o[field],side:o.side||o.dir,line:o.line,odds:o.odds,book:o.book,key:o.key};});
+}
+window.mptAddBuilt=function(tickets,field,source){openAsk(tickets.map(function(t){return built(t,field);}),source||'Parlay Builder');};
+window.mptAddAuto=function(){window.mptAddBuilt([SPORT==='NHL'?window.__NHL_CURRENT_PARLAY__:window._nflParlayLegs],'market','Auto Parlay');};
+window.mptAddCoach=function(){window.mptAddBuilt([window.__NHL_FRANK_PARLAY_LEGS__],'market','Coach Parlay');};
+var MLBKEY={'Pitcher Strikeouts':'strikeOuts','Batter Strikeouts':'bat_strikeOuts','RBIs':'rbi'};
+window.mptAddPerfect=function(){
+  var legs=SPORT==='MLB'?window.__mlbPerfectParlayLegs:__nflPerfectParlayLegs;
+  if(SPORT==='MLB')legs=(legs||[]).map(function(p){return Object.assign({},p,{key:p.stat_key||MLBKEY[p.market]||''});});
+  window.mptAddBuilt([legs],'market','Perfect Parlay');
+};
 
 /* put the add buttons on every ticket that shows full picks */
 var SKIP='#mptOv,#mptAsk,#mpaPlOv,#nflLadOv,#nhlLadOv,#ladderOverlay';
