@@ -30766,6 +30766,43 @@ def _fc_add_page(page: str) -> str:
 
 _HTML = _fc_add_page(_HTML)
 
+# ═══ ONE-SCREEN PARLAY BUILDER ═══
+_OS_UI = r"""<style id="one-screen-pb">
+@media (min-width:901px){
+body.is-admin #mlbRecSlot #parlayCard:not(.hidden),body.is-tester #mlbRecSlot #parlayCard:not(.hidden){display:grid !important;grid-template-columns:minmax(160px,.75fr) minmax(0,1.6fr) minmax(0,1fr) minmax(300px,1.5fr);grid-template-rows:repeat(13,auto) 1fr;gap:5px 10px;padding:10px !important;height:calc(100vh - 150px);min-height:420px;overflow:hidden;box-sizing:border-box}
+#mlbRecSlot #parlayCard>.section-hdr{grid-column:1/-1;grid-row:1;margin:0}
+#mlbRecSlot #parlayCard>p{display:none}
+#mlbRecSlot #parlayCard>div:not(#parlayResult):not(.section-hdr){display:contents !important}
+#parlayCard>div>label,#parlayCard>div>select,#parlayCard>div>button{grid-column:1;width:100%;box-sizing:border-box;margin:0}
+#parlayCard>div>button{padding:6px 8px !important;font-size:.78rem !important}
+#parlayCard>div>select{padding:5px 8px !important;font-size:.8rem !important}
+#parlayCard>div>div:has(#parlay-games-menu){grid-column:1}
+#parlayCard>div>div:has(#parlay-games-menu)>button{width:100%;padding:6px 8px !important;font-size:.78rem !important}
+#parlayCard>div>div:has(#parlay-cats-menu){grid-column:2;grid-row:2/span 13}
+#parlayCard>div>div:has(#parlay-coach-menu){grid-column:3;grid-row:2/span 13}
+#parlayCard>div>div:has(#parlay-cats-menu),#parlayCard>div>div:has(#parlay-coach-menu){display:flex !important;flex-direction:column;min-height:0}
+#parlayCard>div>div:has(#parlay-cats-menu)>button,#parlayCard>div>div:has(#parlay-coach-menu)>button{pointer-events:none;width:100%;padding:6px !important;font-size:.76rem !important}
+#parlayCard #parlay-cats-menu,#parlayCard #parlay-coach-menu{display:block !important;position:static !important;flex:1;min-height:0;max-height:none !important;min-width:0 !important;overflow:auto;box-shadow:none !important;margin-top:5px;padding:6px 8px !important}
+#parlayCard #parlay-cats-list{column-count:2;column-gap:10px}
+#parlayCard .parlay-cat-row{padding:1px 0;font-size:.69rem;line-height:1.25;break-inside:avoid;margin:0}
+#parlayCard .parlay-cat-section{font-size:.62rem;margin:3px 0 1px}
+#mlbRecSlot #parlayCard>#parlayResult{grid-column:4;grid-row:2/span 13;min-height:0;overflow-y:auto;margin:0 !important;overscroll-behavior:contain}
+#parlayResult>div{overflow:visible !important}
+#parlayResult>div>div{padding:6px 8px !important;gap:6px !important}
+#parlayResult>div>div:last-child{position:sticky;bottom:0;background:#121212 !important}
+}
+</style>
+"""
+
+
+def _os_add(page):
+    i = page.rfind("</body>")
+    return page[:i] + _OS_UI + page[i:] if i >= 0 else page
+
+
+_HTML = _os_add(_HTML)
+# ═══ END ONE-SCREEN PARLAY BUILDER ═══
+
 # ===== ROI Rankings (records page) =====
 # Strategy and Bank menu items only, positive ROI, best to worst. Reads the same
 # record endpoints the screens use; a saved copy opens instantly and Refresh rebuilds it.
